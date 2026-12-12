@@ -1,5 +1,5 @@
 {
-  "generated_utc": "2026-12-11T19:34:49.055508+00:00",
+  "generated_utc": "2026-12-12T18:13:52.487107+00:00",
   "target_days": 7,
   "upstream_repository": "https://github.com/ferteque/Curated-M3U-Repository",
   "upstream_feed_count": 30,
@@ -11,64 +11,64 @@
       "epgenius_id": 1,
       "download": "ok",
       "channels_seen": 396,
-      "programmes_in_window_seen": 16240,
-      "download_bytes": 1336011
+      "programmes_in_window_seen": 16647,
+      "download_bytes": 1370788
     },
     {
       "feed": "epg2.xml.gz",
       "epgenius_id": 2,
       "download": "ok",
       "channels_seen": 4364,
-      "programmes_in_window_seen": 239800,
-      "download_bytes": 8871966
+      "programmes_in_window_seen": 239660,
+      "download_bytes": 8825051
     },
     {
       "feed": "epg6.xml.gz",
       "epgenius_id": 6,
       "download": "ok",
-      "channels_seen": 15871,
-      "programmes_in_window_seen": 419252,
-      "download_bytes": 25098701
+      "channels_seen": 16091,
+      "programmes_in_window_seen": 430730,
+      "download_bytes": 21792038
     },
     {
       "feed": "epg9.xml.gz",
       "epgenius_id": 9,
       "download": "ok",
       "channels_seen": 7302,
-      "programmes_in_window_seen": 338623,
-      "download_bytes": 12566158
+      "programmes_in_window_seen": 339106,
+      "download_bytes": 12367173
     },
     {
       "feed": "epg13.xml.gz",
       "epgenius_id": 13,
       "download": "ok",
       "channels_seen": 356,
-      "programmes_in_window_seen": 20443,
-      "download_bytes": 1403447
+      "programmes_in_window_seen": 20763,
+      "download_bytes": 1404371
     },
     {
       "feed": "epg14.xml.gz",
       "epgenius_id": 14,
       "download": "ok",
-      "channels_seen": 3337,
-      "programmes_in_window_seen": 150309,
-      "download_bytes": 6581476
+      "channels_seen": 3339,
+      "programmes_in_window_seen": 151747,
+      "download_bytes": 6521390
     },
     {
       "feed": "epg15.xml.gz",
       "epgenius_id": 15,
       "download": "ok",
       "channels_seen": 5112,
-      "programmes_in_window_seen": 242329,
-      "download_bytes": 6911252
+      "programmes_in_window_seen": 243764,
+      "download_bytes": 6820846
     },
     {
       "feed": "epg20.xml.gz",
       "epgenius_id": 20,
       "download": "ok",
-      "channels_seen": 15682,
-      "programmes_in_window_seen": 415673,
-      "download_bytes": 25372235
+      "channels_seen": 15778,
+      "programmes_in_window_seen": 430272,
+      "download_bytes": 22402919
     },
     {
       "feed": "epg28.xml.gz",
@@ -91,15 +91,15 @@
       "epgenius_id": 31,
       "download": "ok",
       "channels_seen": 417,
-      "programmes_in_window_seen": 24789,
-      "download_bytes": 2426266
+      "programmes_in_window_seen": 25176,
+      "download_bytes": 2457888
     },
     {
       "feed": "epg32.xml.gz",
       "epgenius_id": 32,
       "download": "ok",
       "channels_seen": 986,
-      "programmes_in_window_seen": 76068,
+      "programmes_in_window_seen": 50280,
       "download_bytes": 7208603
     },
     {
@@ -107,40 +107,40 @@
       "epgenius_id": 37,
       "download": "ok",
       "channels_seen": 10889,
-      "programmes_in_window_seen": 670084,
-      "download_bytes": 63442439
+      "programmes_in_window_seen": 677663,
+      "download_bytes": 63322932
     },
     {
       "feed": "epg38.xml.gz",
       "epgenius_id": 38,
       "download": "ok",
-      "channels_seen": 2363,
-      "programmes_in_window_seen": 127877,
-      "download_bytes": 7430463
+      "channels_seen": 2364,
+      "programmes_in_window_seen": 129535,
+      "download_bytes": 7413535
     },
     {
       "feed": "epg41.xml.gz",
       "epgenius_id": 41,
       "download": "ok",
       "channels_seen": 3864,
-      "programmes_in_window_seen": 170410,
-      "download_bytes": 10108393
+      "programmes_in_window_seen": 169117,
+      "download_bytes": 10125752
     },
     {
       "feed": "epg42.xml.gz",
       "epgenius_id": 42,
       "download": "ok",
       "channels_seen": 1481,
-      "programmes_in_window_seen": 130948,
-      "download_bytes": 5391693
+      "programmes_in_window_seen": 124751,
+      "download_bytes": 4707994
     },
     {
       "feed": "epg43.xml.gz",
       "epgenius_id": 43,
       "download": "ok",
       "channels_seen": 14,
-      "programmes_in_window_seen": 1667,
-      "download_bytes": 31817
+      "programmes_in_window_seen": 2423,
+      "download_bytes": 38804
     },
     {
       "feed": "epg47.xml.gz",
@@ -154,9 +154,9 @@
       "feed": "epg49.xml.gz",
       "epgenius_id": 49,
       "download": "ok",
-      "channels_seen": 15682,
-      "programmes_in_window_seen": 414938,
-      "download_bytes": 25392407
+      "channels_seen": 15778,
+      "programmes_in_window_seen": 430384,
+      "download_bytes": 22408364
     },
     {
       "feed": "epg50.xml.gz",
@@ -170,17 +170,17 @@
       "feed": "epg51.xml.gz",
       "epgenius_id": 51,
       "download": "ok",
-      "channels_seen": 15682,
-      "programmes_in_window_seen": 414938,
-      "download_bytes": 25392407
+      "channels_seen": 15778,
+      "programmes_in_window_seen": 430384,
+      "download_bytes": 22408364
     },
     {
       "feed": "epg52.xml.gz",
       "epgenius_id": 52,
       "download": "ok",
-      "channels_seen": 1334,
-      "programmes_in_window_seen": 46781,
-      "download_bytes": 3186498
+      "channels_seen": 1415,
+      "programmes_in_window_seen": 48179,
+      "download_bytes": 3189667
     },
     {
       "feed": "epg53.xml.gz",
@@ -193,8 +193,8 @@
       "epgenius_id": 55,
       "download": "ok",
       "channels_seen": 1219,
-      "programmes_in_window_seen": 133281,
-      "download_bytes": 8459621
+      "programmes_in_window_seen": 133257,
+      "download_bytes": 8506618
     },
     {
       "feed": "epg59.xml.gz",
@@ -214,9 +214,9 @@
       "feed": "epg64.xml.gz",
       "epgenius_id": 64,
       "download": "ok",
-      "channels_seen": 10954,
-      "programmes_in_window_seen": 344757,
-      "download_bytes": 20282353
+      "channels_seen": 10620,
+      "programmes_in_window_seen": 333720,
+      "download_bytes": 19825750
     },
     {
       "feed": "epg65.xml.gz",
@@ -234,14 +234,14 @@
       "feed": "epg73.xml.gz",
       "epgenius_id": 73,
       "download": "ok",
-      "channels_seen": 931,
-      "programmes_in_window_seen": 56362,
-      "download_bytes": 3416984
+      "channels_seen": 926,
+      "programmes_in_window_seen": 56620,
+      "download_bytes": 3392146
     }
   ],
-  "channels": 58008,
-  "programmes": 2738968,
-  "country_feeds": 47,
+  "channels": 62194,
+  "programmes": 2748210,
+  "country_feeds": 48,
   "country_method": "XMLTV channel country element, then ISO-3166-1 alpha-2 channel-ID suffix",
   "coverage_note": "Seven-day target window. Actual schedule depth depends on each upstream feed. epgN is an EPGenius list identifier, not a country code."
 }
