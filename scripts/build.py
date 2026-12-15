@@ -264,6 +264,7 @@ def main() -> None:
         row = {
             "provider": provider,
             "country": country,
+            "feed_tag": source.get("feed_tag"),
             "match_policy": source.get("match_policy", "exact_channel_id_and_country_only"),
             "download": "pending",
         }
