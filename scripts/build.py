@@ -237,7 +237,7 @@ def main() -> None:
         path = WORK / f"supplemental_{country.lower()}.xml.gz"
         try:
             data = request(source["url"], timeout=180)
-            if len(data) < 100 or not data.startswith(b"\\x1f\\x8b"):
+            if len(data) < 100 or not data.startswith(b"\x1f\x8b"):
                 raise ValueError("Response is not a valid gzip feed or is unexpectedly small")
             path.write_bytes(data)
             row["download_bytes"] = len(data)
