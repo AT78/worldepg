@@ -132,10 +132,33 @@ def channel_country(channel: ET.Element) -> str | None:
             return value.lower()
     channel_id = (channel.get("id") or "").lower()
     match = re.search(r"\.([a-z]{2})$", channel_id)
-    if match and match.group(1).upper() in COUNTRY_CODES:
-        return match.group(1)
+    if match:
+        suffix = match.group(1)
+        if suffix == "uk":
+            return "gb"
+        if suffix.upper() in COUNTRY_CODES:
+            return suffix
     return None
 
+
+def normalized_display_name(value: str | None) -> str:
+    """Normalise an XMLTV display name conservatively for supplemental matching."""
+    return re.sub(r"[^a-z0-9]+", "", (value or "").casefold())
+
+
+def channel_names_match(primary_channel: ET.Element, source_channel: ET.Element) -> bool:
+    """Require at least one normalised display-name alias to match."""
+    primary_names = {
+        normalized_display_name(node.text)
+        for node in primary_channel.findall("display-name")
+        if normalized_display_name(node.text)
+    }
+    source_names = {
+        normalized_display_name(node.text)
+        for node in source_channel.findall("display-name")
+        if normalized_display_name(node.text)
+    }
+    return bool(primary_names & source_names)
 
 def programme_key(programme: ET.Element) -> tuple:
     return (
@@ -184,6 +207,7 @@ def main() -> None:
             continue
         feed_channels = 0
         feed_programmes = 0
+        timeshift_placeholders_skipped = 0
         try:
             with gzip.open(path, "rb") as stream:
                 root = None
@@ -202,6 +226,14 @@ def main() -> None:
                         if root is not None:
                             root.clear()
                     elif element.tag == "programme":
+                        channel_id = element.get("channel", "")
+                        title = (element.findtext("title") or "").strip()
+                        if channel_id.casefold() == "newvision.uk" and re.fullmatch(r"TimeShift\s+\d+", title, re.IGNORECASE):
+                            timeshift_placeholders_skipped += 1
+                            element.clear()
+                            if root is not None:
+                                root.clear()
+                            continue
                         start = parse_xmltv_timestamp(element.get("start"))
                         stop = parse_xmltv_timestamp(element.get("stop"))
                         if start and stop and stop > now and start < cutoff:
@@ -215,6 +247,7 @@ def main() -> None:
             feed_status.append({
                 "feed": feed["name"], "epgenius_id": feed["id"], "download": "ok",
                 "channels_seen": feed_channels, "programmes_in_window_seen": feed_programmes,
+                "timeshift_placeholders_skipped": timeshift_placeholders_skipped,
                 "quality": "usable" if feed_programmes > 0 else ("no_channels" if feed_channels == 0 else "no_programmes_in_window"),
                 "download_bytes": path.stat().st_size,
             })
@@ -242,13 +275,17 @@ def main() -> None:
             path.write_bytes(data)
             row["download_bytes"] = len(data)
             source_channel_ids = set()
+            id_country_matched_channel_ids = set()
             matched_channel_ids = set()
+            name_mismatch_channel_ids = set()
+            require_name_match = "display_name" in str(row["match_policy"])
             programmes_seen = 0
             programmes_added = 0
             duplicate_programmes = 0
             invalid_programme_times = 0
             unmatched_programmes = 0
             wrong_country_programmes = 0
+            name_mismatch_programmes = 0
             outside_window_programmes = 0
             with gzip.open(path, "rb") as stream:
                 root = None
@@ -263,7 +300,11 @@ def main() -> None:
                             source_channel_ids.add(channel_id)
                             primary_channel = channel_nodes.get(channel_id)
                             if primary_channel is not None and channel_country(primary_channel) == country.lower():
-                                matched_channel_ids.add(channel_id)
+                                id_country_matched_channel_ids.add(channel_id)
+                                if require_name_match and not channel_names_match(primary_channel, element):
+                                    name_mismatch_channel_ids.add(channel_id)
+                                else:
+                                    matched_channel_ids.add(channel_id)
                         element.clear()
                         if root is not None:
                             root.clear()
@@ -276,6 +317,8 @@ def main() -> None:
                             invalid_programme_times += 1
                         elif channel_id not in source_channel_ids or channel_id not in channel_nodes:
                             unmatched_programmes += 1
+                        elif channel_id in name_mismatch_channel_ids:
+                            name_mismatch_programmes += 1
                         elif channel_id not in matched_channel_ids:
                             wrong_country_programmes += 1
                         elif stop <= now or start >= cutoff:
@@ -293,13 +336,16 @@ def main() -> None:
             row.update({
                 "download": "ok",
                 "source_channels": len(source_channel_ids),
-                "exact_id_and_country_matched_channels": len(matched_channel_ids),
+                "exact_id_and_country_matched_channels": len(id_country_matched_channel_ids),
+                "exact_id_country_and_name_matched_channels": len(matched_channel_ids),
+                "channel_name_mismatch_channels": len(name_mismatch_channel_ids),
                 "programmes_seen": programmes_seen,
                 "programmes_added": programmes_added,
                 "duplicate_programmes": duplicate_programmes,
                 "invalid_programme_times": invalid_programme_times,
                 "programmes_skipped_unmatched_channel": unmatched_programmes,
                 "programmes_skipped_wrong_country": wrong_country_programmes,
+                "programmes_skipped_channel_name_mismatch": name_mismatch_programmes,
                 "programmes_outside_target_window": outside_window_programmes,
                 "quality": "supplemented" if programmes_added else "no_new_programmes",
             })
@@ -365,6 +411,7 @@ def main() -> None:
         "feeds": feed_status,
         "supplemental_sources": supplemental_status,
         "supplemental_programmes_added": sum(row.get("programmes_added", 0) for row in supplemental_status),
+        "timeshift_placeholder_programmes_skipped": sum(row.get("timeshift_placeholders_skipped", 0) for row in feed_status),
         "channels": len(channel_nodes),
         "programmes": len(programme_nodes),
         "country_feeds": len(country_channels),
