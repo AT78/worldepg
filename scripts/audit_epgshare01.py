@@ -12,10 +12,10 @@ RELEASE = "https://github.com/AT78/worldepg/releases/download/latest"
 NOW = datetime.now(timezone.utc)
 OUT = Path("epgshare01-audit.json")
 PRIORITY = {
-    "UK1": "GB", "US1": "US", "US_LOCALS2": "US",
+    "UK1": "GB", "US2": "US", "US_LOCALS1": "US",
     "CA2": "CA", "AU1": "AU", "DE1": "DE", "FR1": "FR",
 }
-SPECIAL = {"ALL_SOURCES1", "DUMMY_CHANNELS", "US_SPORTS1", "US_LOCALS2",
+SPECIAL = {"ALL_SOURCES1", "DUMMY_CHANNELS", "US_SPORTS1", "US_LOCALS1", "US_LOCALS2",
            "ALJAZEERA1", "ASIANTELEVISION1", "BEIN1", "DELUXEMUSIC1",
            "DIRECTVSPORTS1", "DISTROTV1", "DRAFTKINGS1", "FANDUEL1",
            "PAC-12", "PLEX1", "POWERNATION1", "RAKUTEN1", "RAKUTEN_DE1",
