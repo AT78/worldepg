@@ -20,7 +20,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Audit priority feeds, then all country-coded feeds
+      - name: Audit priority feeds, then all country-coded feeds; compare IDs/programmes and detect timeshift labels
         run: python scripts/audit_epgshare01.py
       - name: Upload audit report
         if: always() && hashFiles('epgshare01-audit.json') != ''
