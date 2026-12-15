@@ -159,12 +159,15 @@ def inspect_worldwide_timeshift(data):
                 if root is not None:
                     root.clear()
     return {
-        "channel_count": len(channels),
+        "matching_channel_count": len(channels),
         "matching_channels": channels[:200],
         "programmes_on_TS_or_TimeShift_channel": ts_programmes,
         "programme_titles_containing_timeshift": title_matches,
         "programme_examples": programme_title_examples,
     }
+
+def normalize_channel_name(value):
+    return re.sub(r"[^a-z0-9]+", "", (value or "").casefold())
 
 def audit_one(tag):
     t=time.monotonic(); url=BASE+f"epg_ripper_{tag}.xml.gz"
@@ -181,15 +184,28 @@ def audit_one(tag):
                 raw,_,_=get(f"{RELEASE}/{cc.lower()}.xml",180,220*1024*1024)
                 baseline=inspect(raw)
                 exact=set(parsed["channels"]) & set(baseline["channels"])
-                source_keys={k for k in parsed["programme_keys"] if k[0] in exact}
-                baseline_keys={k for k in baseline["programme_keys"] if k[0] in exact}
+                name_matches=set()
+                name_mismatches=[]
+                for cid in exact:
+                    source_names={normalize_channel_name(n) for n in parsed["channels"][cid] if normalize_channel_name(n)}
+                    production_names={normalize_channel_name(n) for n in baseline["channels"][cid] if normalize_channel_name(n)}
+                    if source_names & production_names:
+                        name_matches.add(cid)
+                    elif len(name_mismatches)<50:
+                        name_mismatches.append({"id":cid,"epgshare_names":parsed["channels"][cid][:4],
+                                                "production_names":baseline["channels"][cid][:4]})
+                source_keys={k for k in parsed["programme_keys"] if k[0] in name_matches}
+                baseline_keys={k for k in baseline["programme_keys"] if k[0] in name_matches}
                 row.update({"production_baseline":"available","production_channel_count":len(baseline["channels"]),
                             "exact_channel_id_matches":len(exact),
+                            "exact_channel_id_name_matches":len(name_matches),
+                            "exact_channel_id_name_mismatches":len(exact)-len(name_matches),
+                            "exact_channel_id_name_mismatch_examples":name_mismatches,
                             "epgshare_channels_unmatched_by_exact_id":len(set(parsed["channels"])-set(baseline["channels"])),
                             "production_channels_unmatched_by_exact_id":len(set(baseline["channels"])-set(parsed["channels"])),
-                            "programme_keys_overlap_on_exact_ids":len(source_keys & baseline_keys),
-                            "epgshare_unique_programme_keys_on_exact_ids":len(source_keys - baseline_keys),
-                            "production_unique_programme_keys_on_exact_ids":len(baseline_keys - source_keys),
+                            "programme_keys_overlap_on_exact_id_and_name":len(source_keys & baseline_keys),
+                            "epgshare_unique_programme_keys_on_exact_id_and_name":len(source_keys - baseline_keys),
+                            "production_unique_programme_keys_on_exact_id_and_name":len(baseline_keys - source_keys),
                             "timeshift_named_channels_in_production":baseline["timeshift_named_channels"][:100],
                             "timeshift_programme_title_examples_in_production":baseline["timeshift_programme_title_examples"][:100]})
             except urllib.error.HTTPError as e:
