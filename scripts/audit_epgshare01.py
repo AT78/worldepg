@@ -120,6 +120,52 @@ def inspect(data):
         "timeshift_programme_title_examples": timeshift_programme_titles,
     }
 
+
+def inspect_worldwide_timeshift(data):
+    """Lightweight scan of the published worldwide guide for TS placeholders."""
+    if data[:2] != bytes((31, 139)):
+        raise ValueError("latest guide.xml.gz is not gzip-compressed")
+    channels = []
+    programme_title_examples = []
+    ts_programmes = 0
+    title_matches = 0
+    stream = gzip.GzipFile(fileobj=io.BytesIO(data))
+    root = None
+    with stream as source:
+        for event, el in ET.iterparse(source, events=("start", "end")):
+            if event == "start":
+                if root is None:
+                    root = el
+                continue
+            if el.tag == "channel":
+                cid = el.get("id", "")
+                names = [((n.text or "").strip()) for n in el.findall("display-name") if (n.text or "").strip()]
+                searchable = (cid + " " + " ".join(names)).casefold()
+                normalized = searchable.replace(" ", "").replace("_", "").replace("-", "")
+                if cid.casefold() in {"ts", "timeshift"} or "timeshift" in normalized:
+                    channels.append({"id": cid, "display_names": names[:5]})
+            elif el.tag == "programme":
+                cid = el.get("channel", "")
+                title = (el.findtext("title") or "").strip()
+                is_ts = cid.casefold() in {"ts", "timeshift"}
+                if is_ts:
+                    ts_programmes += 1
+                normalized_title = title.casefold().replace(" ", "").replace("_", "").replace("-", "")
+                if "timeshift" in normalized_title:
+                    title_matches += 1
+                if (is_ts or "timeshift" in normalized_title) and len(programme_title_examples) < 100:
+                    programme_title_examples.append({"channel_id": cid, "title": title, "start": el.get("start", "")})
+            el.clear()
+            if root is not None:
+                root.clear()
+    return {
+        "channel_count": len(channels),
+        "matching_channels": channels[:200],
+        "programmes_on_TS_or_TimeShift_channel": ts_programmes,
+        "programme_titles_containing_timeshift": title_matches,
+        "programme_examples": programme_title_examples,
+    }
+
 def audit_one(tag):
     t=time.monotonic(); url=BASE+f"epg_ripper_{tag}.xml.gz"
     row={"feed_tag":tag,"url":url,"country_candidate":country_for(tag)}
@@ -178,13 +224,21 @@ def main():
     else:
         print(f"Priority phase did not fully pass ({valid_priority}/{len(initial)} valid; missing={priority_missing}); expansion withheld.",flush=True)
     results.sort(key=lambda r:r["feed_tag"])
+    worldwide_timeshift_scan = {"status":"pending"}
+    try:
+        guide_data, guide_modified, _ = get(f"{RELEASE}/guide.xml.gz", 180, 500*1024*1024)
+        worldwide_timeshift_scan = {"status":"scanned", "last_modified":guide_modified,
+                                    "compressed_bytes":len(guide_data),
+                                    **inspect_worldwide_timeshift(guide_data)}
+    except Exception as e:
+        worldwide_timeshift_scan = {"status":"failed", "error":f"{type(e).__name__}: {e}"[:400]}
     report={"generated_utc":NOW.isoformat(),"directory":BASE,"discovered_xml_gz_files":len(tags),
             "priority_tags":list(PRIORITY),"priority_missing":priority_missing,
             "priority_valid":valid_priority,"expanded_to_all_country_coded_feeds":expanded,
             "audited_feeds":len(results),"valid_feeds":sum(r["result"]=="valid" for r in results),
             "failed_feeds":sum(r["result"]!="valid" for r in results),
             "country_feed_classification":"Only tags matching a known ISO alpha-2 country code plus numeric suffix are treated as country candidates; service/combined feeds are excluded from country expansion.",
-            "results":results,
+            "results":results,\n            "production_worldwide_timeshift_scan":worldwide_timeshift_scan,
             "safety_notes":["Read-only audit; no production config, builder, release assets or latest URLs are modified.",
             "Country candidate is inferred from filename and must be checked against channel identities before integration.",
             "Programme start-day histograms use UTC calendar dates and count only valid starts in offsets 0-6.",
