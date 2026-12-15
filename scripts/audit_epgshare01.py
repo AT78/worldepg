@@ -4,7 +4,7 @@ from __future__ import annotations
 import gzip, io, json, re, sys, time, urllib.request, urllib.error
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 BASE = "https://epgshare01.online/epgshare01/"
@@ -93,9 +93,10 @@ def inspect(data):
                     if 0 <= delta <= 6:
                         starts[str(delta)] += 1
                         channel_days[str(delta)].add(el.get("channel", ""))
+                        if sp > NOW:
+                            programme_keys.add((el.get("channel", ""), el.get("start", ""), el.get("stop", ""), title.casefold()))
                     min_start = st if min_start is None or st < min_start else min_start
                     max_stop = sp if max_stop is None or sp > max_stop else max_stop
-                    programme_keys.add((el.get("channel", ""), el.get("start", ""), el.get("stop", ""), title.casefold()))
                 el.clear()
     return {
         "channels": channels,
@@ -118,7 +119,7 @@ def audit_one(tag):
         parsed=inspect(data)
         row.update({"result":"valid","http_status":200,"last_modified":modified,
                     "final_url":final_url,"compressed_bytes":len(data),
-                    "channel_count":len(parsed["channels"]), **{k:v for k,v in parsed.items() if k!="channels"}})
+                    "channel_count":len(parsed["channels"]), **{k:v for k,v in parsed.items() if k not in {"channels", "programme_keys"}})
         cc=country_for(tag)
         if cc:
             try:
