@@ -83,9 +83,29 @@ def main():
 
     countries = ROOT / "countries"
     country_files = list(countries.glob("*.xml"))
+    coverage = report.get("country_coverage")
+    if not isinstance(coverage, dict):
+        raise ValueError("status.json is missing country_coverage")
+    expected_days = {str(day) for day in range(7)}
     for path in country_files:
-        parse(path)
-    print(f"Validated {len(country_files)} country files and compressed guide")
+        country_channels, country_programmes = parse(path)
+        code = path.stem.upper()
+        country_report = coverage.get(code)
+        if not country_report:
+            raise ValueError(f"status.json has no coverage report for {code}")
+        if country_report.get("target_days") != 7:
+            raise ValueError(f"{code}: country coverage target_days must be 7")
+        day_counts = country_report.get("programme_starts_by_day", {})
+        channel_counts = country_report.get("channels_with_programmes_by_day", {})
+        if set(day_counts) != expected_days or set(channel_counts) != expected_days:
+            raise ValueError(f"{code}: country coverage must report all seven target days")
+        if country_report.get("country_channels") != country_channels:
+            raise ValueError(f"{code}: country channel count in status.json does not match XML")
+        if any(int(value) < 0 for value in day_counts.values()) or any(int(value) < 0 for value in channel_counts.values()):
+            raise ValueError(f"{code}: negative country coverage count")
+        if any(int(value) > country_channels for value in channel_counts.values()):
+            raise ValueError(f"{code}: daily channel coverage exceeds country channel count")
+    print(f"Validated {len(country_files)} country files, seven-day coverage report and compressed guide")
 
 
 if __name__ == "__main__":
