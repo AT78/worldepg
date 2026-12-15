@@ -12,7 +12,7 @@ The daily workflow builds these outputs and publishes them as downloadable asset
 - `countries/<ISO-3166-1-alpha-2>.xml` — country feeds when reliable channel country metadata is available
 - `status.json` — build summary, per-feed status, counts and failures
 
-Large feeds are deliberately not committed to Git: GitHub rejects ordinary repository files over 100 MB. Release assets support files up to 2 GB each, which accommodates the current generated feeds. The workflow validates every output before publishing. New assets are uploaded before obsolete country assets are pruned, so a failed upload does not deliberately wipe the existing feed set. The uncompressed worldwide guide is very large; most clients should use `guide.xml.gz` when supported.
+Generated feeds and `status.json` are not committed to Git. They are published as assets on the rolling release because GitHub rejects ordinary repository files over 100 MB. Release assets support files up to 2 GB each. The workflow validates every output and the country coverage report before publishing. New assets are uploaded before obsolete country assets are pruned, so a failed upload does not deliberately wipe the existing feed set. The uncompressed worldwide guide is very large; most clients should use `guide.xml.gz` when supported.
 
 ## Feed downloads
 
@@ -34,11 +34,19 @@ The build discovers every file matching `epg<number>.xml.gz` in [ferteque/Curate
 
 The number in `epgN` is an EPGenius list identifier. It is not a country code; for example, `epg6` corresponds to list 6 (Ganjarelease) in [EPGenius](https://epgenius.org/). The builder preserves the numeric list identifier in `status.json` and never uses it as country attribution.
 
-Each feed is downloaded and checked independently. A broken or unavailable feed does not prevent other valid feeds from being merged. Channels and programmes are deduplicated across feeds. Programme entries are filtered to the current seven-day target window; actual coverage depends on upstream listings and may be shorter for some channels.
+Each primary feed is downloaded and checked independently. A broken or unavailable feed does not prevent other valid feeds from being merged. Channels and programmes are deduplicated across feeds. Programme entries are filtered to the current seven-day target window; actual coverage depends on upstream listings and may be shorter for some channels.
+
+## Supplemental short-range feeds
+
+The builder currently checks the epg.lat country feeds for **Cyprus (CY)** and **Greece (GR)** as short-range gap-fillers. These feeds are not seven-day sources and are never used to claim seven-day coverage. They were selected after download, XML, schedule-depth, channel-ID and programme-overlap audits.
+
+Supplemental programmes are accepted only when their channel ID already exists in the primary merged feed and the primary channel's country attribution matches the configured country. The builder does not import supplemental channel records, guess channel mappings, or extend schedules. Existing programmes are deduplicated. If the primary feed already contains all available listings, the supplement adds zero programmes and is reported as such in `status.json`.
+
+The `status.json` report includes `supplemental_sources`, `supplemental_programmes_added` and `country_coverage`. For each country, `programme_starts_by_day` reports valid programme starts for days 0–6, while `channels_with_programmes_by_day` reports how many channels have listings on each day. `channels_with_programmes_on_all_target_days` counts channels with listings on every target day. This makes short coverage visible rather than implying that every country or channel has seven days of data.
 
 ## Updates
 
-GitHub Actions runs daily at 03:17 UTC and can also be started manually from the Actions tab. Generated feeds are validated before publication. Only the compact `status.json` build report is committed to the repository; large feed files are published as release assets to stay within GitHub's repository file-size limits.
+GitHub Actions runs daily at 03:17 UTC and can also be started manually from the Actions tab. Generated feeds and the country-by-country coverage report are validated before publication. All generated outputs, including `status.json`, are published as release assets; generated feed files are not committed to the repository.
 
 ## Attribution and limitations
 
