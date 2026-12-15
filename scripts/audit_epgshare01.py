@@ -155,9 +155,9 @@ def inspect_worldwide_timeshift(data):
                     title_matches += 1
                 if (is_ts or "timeshift" in normalized_title) and len(programme_title_examples) < 100:
                     programme_title_examples.append({"channel_id": cid, "title": title, "start": el.get("start", "")})
-            el.clear()
-            if root is not None:
-                root.clear()
+                el.clear()
+                if root is not None:
+                    root.clear()
     return {
         "channel_count": len(channels),
         "matching_channels": channels[:200],
