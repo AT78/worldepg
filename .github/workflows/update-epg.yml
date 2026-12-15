@@ -3,8 +3,8 @@ on:
   push:
     branches: [main]
     paths:
-      - '.github/workflows/update-epg.yml'
-      - 'scripts/**'
+      - 'scripts/build.py'
+      - 'scripts/validate.py'
       - 'config/**'
   schedule:
     - cron: '17 3 * * *'
