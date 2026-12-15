@@ -279,7 +279,7 @@ def main() -> None:
         "country_feeds": len(country_channels),
         "countries_with_feeds": sorted(country_channels),
         "iso_country_codes_configured": len(COUNTRY_CODES),
-        "iso_country_codes_without_feeds": sorted(COUNTRY_CODES - set(country_channels)),
+        "iso_country_codes_without_feeds": sorted(COUNTRY_CODES - {code.upper() for code in country_channels}),
         "country_method": "XMLTV channel country element, then ISO-3166-1 alpha-2 channel-ID suffix",
         "coverage_note": "Seven-day target window. Actual schedule depth depends on each upstream feed. epgN is an EPGenius list identifier, not a country code.",
     }

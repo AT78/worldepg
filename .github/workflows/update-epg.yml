@@ -86,9 +86,3 @@ jobs:
               gh release delete-asset latest "$existing" --yes
             fi
           done <<< "$release_assets"
-      - name: Commit build status
-        run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add status.json
-          if git diff --cached --quiet; then echo 'No status changes'; else git commit -m 'Update EPG build status'; git push; fi
