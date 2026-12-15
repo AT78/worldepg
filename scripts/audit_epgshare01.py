@@ -58,37 +58,57 @@ def parse_ts(s):
     except ValueError: return None
 
 def inspect(data):
-    if not data.startswith(b"\x1f\x8b"): raise ValueError("invalid gzip signature")
+    """Parse gzip or plain XMLTV and capture exact channel/programme identity."""
+    stream = gzip.GzipFile(fileobj=io.BytesIO(data)) if data[:2] == bytes((31, 139)) else io.BytesIO(data)
     channels = {}
+    programme_keys = set()
     programmes = 0
     invalid = 0
-    starts = {str(i):0 for i in range(7)}
-    channel_days = {str(i):set() for i in range(7)}
+    starts = {str(i): 0 for i in range(7)}
+    channel_days = {str(i): set() for i in range(7)}
     min_start = None
     max_stop = None
-    with gzip.GzipFile(fileobj=io.BytesIO(data)) as gz:
-        for _, el in ET.iterparse(gz, events=("end",)):
+    timeshift_channels = []
+    timeshift_programme_titles = []
+    with stream as source:
+        for _, el in ET.iterparse(source, events=("end",)):
             if el.tag == "channel":
                 cid = el.get("id")
-                if cid: channels[cid] = [((n.text or "").strip()) for n in el.findall("display-name") if (n.text or "").strip()]
+                names = [((n.text or "").strip()) for n in el.findall("display-name") if (n.text or "").strip()]
+                if cid:
+                    channels[cid] = names
+                    if "timeshift" in (cid + " " + " ".join(names)).casefold():
+                        timeshift_channels.append({"id": cid, "display_names": names[:5]})
                 el.clear()
             elif el.tag == "programme":
                 programmes += 1
-                st, sp = parse_ts(el.get("start","")), parse_ts(el.get("stop",""))
-                if not st or not sp or sp <= st: invalid += 1
+                st, sp = parse_ts(el.get("start", "")), parse_ts(el.get("stop", ""))
+                title = (el.findtext("title") or "").strip()
+                if "timeshift" in title.casefold() and len(timeshift_programme_titles) < 100:
+                    timeshift_programme_titles.append({"channel_id": el.get("channel", ""), "title": title})
+                if not st or not sp or sp <= st:
+                    invalid += 1
                 else:
-                    delta = (st.date()-NOW.date()).days
+                    delta = (st.date() - NOW.date()).days
                     if 0 <= delta <= 6:
                         starts[str(delta)] += 1
-                        channel_days[str(delta)].add(el.get("channel",""))
+                        channel_days[str(delta)].add(el.get("channel", ""))
                     min_start = st if min_start is None or st < min_start else min_start
                     max_stop = sp if max_stop is None or sp > max_stop else max_stop
+                    programme_keys.add((el.get("channel", ""), el.get("start", ""), el.get("stop", ""), title.casefold()))
                 el.clear()
-    return {"channels":channels, "programme_count":programmes, "invalid_times":invalid,
-            "programme_starts_by_day":starts,
-            "channels_with_programmes_by_day":{k:len(v) for k,v in channel_days.items()},
-            "earliest_programme_start_utc":min_start.isoformat() if min_start else None,
-            "latest_programme_stop_utc":max_stop.isoformat() if max_stop else None}
+    return {
+        "channels": channels,
+        "programme_keys": programme_keys,
+        "programme_count": programmes,
+        "invalid_times": invalid,
+        "programme_starts_by_day": starts,
+        "channels_with_programmes_by_day": {k: len(v) for k, v in channel_days.items()},
+        "earliest_programme_start_utc": min_start.isoformat() if min_start else None,
+        "latest_programme_stop_utc": max_stop.isoformat() if max_stop else None,
+        "timeshift_named_channels": timeshift_channels,
+        "timeshift_programme_title_examples": timeshift_programme_titles,
+    }
 
 def audit_one(tag):
     t=time.monotonic(); url=BASE+f"epg_ripper_{tag}.xml.gz"
@@ -102,13 +122,20 @@ def audit_one(tag):
         cc=country_for(tag)
         if cc:
             try:
-                raw,_,_=get(f"{RELEASE}/{cc.lower()}.xml",180,150*1024*1024)
+                raw,_,_=get(f"{RELEASE}/{cc.lower()}.xml",180,220*1024*1024)
                 baseline=inspect(raw)
                 exact=set(parsed["channels"]) & set(baseline["channels"])
+                source_keys={k for k in parsed["programme_keys"] if k[0] in exact}
+                baseline_keys={k for k in baseline["programme_keys"] if k[0] in exact}
                 row.update({"production_baseline":"available","production_channel_count":len(baseline["channels"]),
                             "exact_channel_id_matches":len(exact),
                             "epgshare_channels_unmatched_by_exact_id":len(set(parsed["channels"])-set(baseline["channels"])),
-                            "production_channels_unmatched_by_exact_id":len(set(baseline["channels"])-set(parsed["channels"]))})
+                            "production_channels_unmatched_by_exact_id":len(set(baseline["channels"])-set(parsed["channels"])),
+                            "programme_keys_overlap_on_exact_ids":len(source_keys & baseline_keys),
+                            "epgshare_unique_programme_keys_on_exact_ids":len(source_keys - baseline_keys),
+                            "production_unique_programme_keys_on_exact_ids":len(baseline_keys - source_keys),
+                            "timeshift_named_channels_in_production":baseline["timeshift_named_channels"][:100],
+                            "timeshift_programme_title_examples_in_production":baseline["timeshift_programme_title_examples"][:100]})
             except urllib.error.HTTPError as e:
                 row["production_baseline"]="missing" if e.code==404 else f"http_{e.code}"
             except Exception as e: row["production_baseline_error"]=f"{type(e).__name__}: {e}"[:300]
