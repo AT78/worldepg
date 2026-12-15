@@ -42,24 +42,50 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
-          notes="Automatically refreshed worldwide and country XMLTV feeds. See the repository README for feed details and coverage limitations."
+          shopt -s nullglob
+          assets=(guide.epg guide.xml guide.xml.gz status.json countries/*.xml)
+          if [ "${#assets[@]}" -lt 5 ]; then
+            echo "::error::Expected worldwide feeds, status.json and at least one country feed"
+            exit 1
+          fi
+
+          generated="$(python -c 'import json; print(json.load(open("status.json", encoding="utf-8"))["generated_utc"])')"
+          completed="$(python -c 'import json; print(json.load(open("status.json", encoding="utf-8")).get("build_completed_utc", ""))')"
+          channels="$(python -c 'import json; print(json.load(open("status.json", encoding="utf-8"))["channels"])')"
+          programmes="$(python -c 'import json; print(json.load(open("status.json", encoding="utf-8"))["programmes"])')"
+          countries="$(python -c 'import json; print(json.load(open("status.json", encoding="utf-8"))["country_feeds"])')"
+          failed="$(python -c 'import json; print(json.load(open("status.json", encoding="utf-8"))["feeds_failed_or_invalid"])')"
+          zero="$(python -c 'import json; print(json.load(open("status.json", encoding="utf-8")).get("feeds_without_programmes_in_window", 0))')"
+          notes="$(printf 'Automatically refreshed EPG feeds.\\n\\n- Build started: %s\\n- Build completed: %s\\n- Channels: %s\\n- Programmes in target window: %s\\n- Country feeds: %s\\n- Failed/invalid upstream feeds: %s\\n- Feeds with no in-window programmes: %s\\n\\nSee status.json for per-feed diagnostics and README for stable download URLs.' "$generated" "$completed" "$channels" "$programmes" "$countries" "$failed" "$zero")"
+
           if gh release view latest >/dev/null 2>&1; then
             gh release edit latest --title "Latest EPG feeds" --notes "$notes" --latest
           else
             gh release create latest --target "$GITHUB_SHA" --title "Latest EPG feeds" --notes "$notes" --latest
           fi
-          shopt -s nullglob
-          assets=(guide.epg guide.xml guide.xml.gz status.json countries/*.xml)
+
           # Upload/replace the new set before pruning stale country assets so
           # a failed upload does not wipe the currently published feed set.
           gh release upload latest "${assets[@]}" --clobber
+
+          # Verify every newly generated asset is present and non-empty before
+          # removing obsolete country files from the rolling release.
+          release_assets="$(gh release view latest --json assets --jq '.assets[] | select(.size > 0) | .name')"
+          for file in "${assets[@]}"; do
+            name="$(basename "$file")"
+            if ! grep -Fxq "$name" <<< "$release_assets"; then
+              echo "::error::Published release is missing or has an empty asset: $name"
+              exit 1
+            fi
+          done
+
           declare -A keep
           for file in "${assets[@]}"; do keep["$(basename "$file")"]=1; done
           while IFS= read -r existing; do
             if [ -n "$existing" ] && [ -z "${keep[$existing]:-}" ]; then
               gh release delete-asset latest "$existing" --yes
             fi
-          done < <(gh release view latest --json assets --jq '.assets[].name')
+          done <<< "$release_assets"
       - name: Commit build status
         run: |
           git config user.name 'github-actions[bot]'
