@@ -34,15 +34,17 @@ The build discovers every file matching `epg<number>.xml.gz` in [ferteque/Curate
 
 The number in `epgN` is an EPGenius list identifier. It is not a country code; for example, `epg6` corresponds to list 6 (Ganjarelease) in [EPGenius](https://epgenius.org/). The builder preserves the numeric list identifier in `status.json` and never uses it as country attribution.
 
-Each primary feed is downloaded and checked independently. A broken or unavailable feed does not prevent other valid feeds from being merged. Channels and programmes are deduplicated across feeds. Programme entries are filtered to the current seven-day target window; actual coverage depends on upstream listings and may be shorter for some channels.
+Each primary feed is downloaded and checked independently. A broken or unavailable feed does not prevent other valid feeds from being merged. Channels and programmes are deduplicated across feeds. Programme entries are filtered to the current seven-day target window; actual coverage depends on upstream listings and may be shorter for some channels. Channel IDs ending in the non-ISO suffix `.uk` are attributed to ISO country code `GB`, so UK channels are included in `gb.xml`.
 
 ## Supplemental short-range feeds
 
-The builder currently checks the epg.lat country feeds for **Cyprus (CY)** and **Greece (GR)** as short-range gap-fillers. These feeds are not seven-day sources and are never used to claim seven-day coverage. They were selected after download, XML, schedule-depth, channel-ID and programme-overlap audits.
+The builder checks the epg.lat country feeds for **Cyprus (CY)** and **Greece (GR)**, plus selected epgshare01 feeds for **Turkey (TR1 and TR3), Poland (PL1), Germany (DE1), New Zealand (NZ1) and India (IN4)**. These are short-range gap-fillers, not seven-day providers. They were selected after real downloads, XML validation, schedule-depth checks and production comparisons.
 
-Supplemental programmes are accepted only when their channel ID already exists in the primary merged feed and the primary channel's country attribution matches the configured country. The builder does not import supplemental channel records, guess channel mappings, or extend schedules. Existing programmes are deduplicated. If the primary feed already contains all available listings, the supplement adds zero programmes and is reported as such in `status.json`.
+Supplemental programmes are accepted only when the channel ID already exists in the primary merged feed, the primary channel's country attribution matches the configured country, and at least one normalised display name matches. The builder does not import supplemental channel records, guess channel mappings, or extend schedules. Invalid timestamps, name mismatches, wrong-country records and duplicates are skipped and reported.
 
-The `status.json` report includes `supplemental_sources`, `supplemental_programmes_added` and `country_coverage`. For each country, `programme_starts_by_day` reports valid programme starts for days 0–6, while `channels_with_programmes_by_day` reports how many channels have listings on each day. `channels_with_programmes_on_all_target_days` counts channels with listings on every target day. This makes short coverage visible rather than implying that every country or channel has seven days of data.
+The builder also removes synthetic `TimeShift NN` placeholder programmes from channel `newvision.uk`. These were traced to primary feeds epg6, epg20, epg49 and epg51. The validator rejects any such placeholder if one reappears in a generated output.
+
+The `status.json` report includes `supplemental_sources`, `supplemental_programmes_added`, `timeshift_placeholder_programmes_skipped` and `country_coverage`. For each country, `programme_starts_by_day` reports valid programme starts for days 0–6, while `channels_with_programmes_by_day` reports how many channels have listings on each day. `channels_with_programmes_on_all_target_days` counts channels with listings on every target day. This makes short coverage visible rather than implying that every country or channel has seven days of data.
 
 ## Updates
 
