@@ -21,7 +21,7 @@ NOW = datetime.now(timezone.utc)
 def ts(value):
     if not value:
         return None
-    m = re.match(r"^(\\d{14})(?:\\s*([+-]\\d{4}))?", value.strip())
+    m = re.match(r"^(\d{14})(?:\s*([+-]\d{4}))?", value.strip())
     if not m:
         return None
     try:
@@ -45,7 +45,7 @@ def audit(provider, country, url):
             row["http_status"] = response.status
             row["content_type"] = response.headers.get("Content-Type")
             row["download_bytes"] = len(data)
-        if not data.startswith(b"\\x1f\\x8b"):
+        if not data.startswith(b"\x1f\x8b"):
             raise ValueError("download did not have gzip magic bytes")
         raw = gzip.decompress(data)  # forces full CRC/trailer validation
         row["uncompressed_bytes"] = len(raw)
@@ -131,7 +131,7 @@ def main():
             "Source catalogue counts are not treated as verified download counts."
         ]
     }
-    OUT.write_text(json.dumps(report, indent=2) + "\\n", encoding="utf-8")
+    OUT.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2))
     # The audit report is useful even when one feed fails; fail the job only if all downloads fail.
     if not any(r.get("xml_parse") == "ok" for r in results):
