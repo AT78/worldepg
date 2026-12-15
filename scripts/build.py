@@ -221,6 +221,95 @@ def main() -> None:
         except Exception as exc:
             feed_status.append({"feed": feed["name"], "epgenius_id": feed["id"], "download": "invalid", "error": f"{type(exc).__name__}: {exc}"[:500]})
 
+    # Add only audited short-range supplements. Never import their channel records:
+    # accept programmes only when the exact ID exists in the primary merge and its
+    # primary channel is attributed to the configured country.
+    supplemental_status = []
+    for source in CONFIG.get("supplemental_sources", []):
+        country = str(source.get("country", "")).upper()
+        provider = str(source.get("provider", "supplemental"))
+        row = {
+            "provider": provider,
+            "country": country,
+            "match_policy": source.get("match_policy", "exact_channel_id_and_country_only"),
+            "download": "pending",
+        }
+        path = WORK / f"supplemental_{country.lower()}.xml.gz"
+        try:
+            data = request(source["url"], timeout=180)
+            if len(data) < 100 or not data.startswith(b"\\x1f\\x8b"):
+                raise ValueError("Response is not a valid gzip feed or is unexpectedly small")
+            path.write_bytes(data)
+            row["download_bytes"] = len(data)
+            source_channel_ids = set()
+            matched_channel_ids = set()
+            programmes_seen = 0
+            programmes_added = 0
+            duplicate_programmes = 0
+            invalid_programme_times = 0
+            unmatched_programmes = 0
+            wrong_country_programmes = 0
+            outside_window_programmes = 0
+            with gzip.open(path, "rb") as stream:
+                root = None
+                for event, element in ET.iterparse(stream, events=("start", "end")):
+                    if event == "start":
+                        if root is None:
+                            root = element
+                        continue
+                    if element.tag == "channel":
+                        channel_id = element.get("id")
+                        if channel_id:
+                            source_channel_ids.add(channel_id)
+                            primary_channel = channel_nodes.get(channel_id)
+                            if primary_channel is not None and channel_country(primary_channel) == country.lower():
+                                matched_channel_ids.add(channel_id)
+                        element.clear()
+                        if root is not None:
+                            root.clear()
+                    elif element.tag == "programme":
+                        programmes_seen += 1
+                        channel_id = element.get("channel", "")
+                        start = parse_xmltv_timestamp(element.get("start"))
+                        stop = parse_xmltv_timestamp(element.get("stop"))
+                        if not start or not stop or stop <= start:
+                            invalid_programme_times += 1
+                        elif channel_id not in source_channel_ids or channel_id not in channel_nodes:
+                            unmatched_programmes += 1
+                        elif channel_id not in matched_channel_ids:
+                            wrong_country_programmes += 1
+                        elif stop <= now or start >= cutoff:
+                            outside_window_programmes += 1
+                        else:
+                            key = programme_key(element)
+                            if key in programme_nodes:
+                                duplicate_programmes += 1
+                            else:
+                                programme_nodes[key] = copy.deepcopy(element)
+                                programmes_added += 1
+                        element.clear()
+                        if root is not None:
+                            root.clear()
+            row.update({
+                "download": "ok",
+                "source_channels": len(source_channel_ids),
+                "exact_id_and_country_matched_channels": len(matched_channel_ids),
+                "programmes_seen": programmes_seen,
+                "programmes_added": programmes_added,
+                "duplicate_programmes": duplicate_programmes,
+                "invalid_programme_times": invalid_programme_times,
+                "programmes_skipped_unmatched_channel": unmatched_programmes,
+                "programmes_skipped_wrong_country": wrong_country_programmes,
+                "programmes_outside_target_window": outside_window_programmes,
+                "quality": "supplemented" if programmes_added else "no_new_programmes",
+            })
+        except Exception as exc:
+            row.update({"download": "failed", "error": f"{type(exc).__name__}: {exc}"[:500]})
+            print(f"Supplemental source {provider} {country} failed: {row['error']}")
+        finally:
+            path.unlink(missing_ok=True)
+        supplemental_status.append(row)
+
     if not channel_nodes or not programme_nodes:
         raise RuntimeError("No usable channel/programme data was collected; existing published feeds were preserved")
 
@@ -274,6 +363,8 @@ def main() -> None:
         "feeds_without_programmes_in_window": len(feeds_without_programmes),
         "feeds_without_programmes": feeds_without_programmes,
         "feeds": feed_status,
+        "supplemental_sources": supplemental_status,
+        "supplemental_programmes_added": sum(row.get("programmes_added", 0) for row in supplemental_status),
         "channels": len(channel_nodes),
         "programmes": len(programme_nodes),
         "country_feeds": len(country_channels),
@@ -281,8 +372,29 @@ def main() -> None:
         "iso_country_codes_configured": len(COUNTRY_CODES),
         "iso_country_codes_without_feeds": sorted(COUNTRY_CODES - {code.upper() for code in country_channels}),
         "country_method": "XMLTV channel country element, then ISO-3166-1 alpha-2 channel-ID suffix",
-        "coverage_note": "Seven-day target window. Actual schedule depth depends on each upstream feed. epgN is an EPGenius list identifier, not a country code.",
+        "country_coverage": {},
+        "coverage_note": "Seven-day target window. Actual schedule depth is measured per country and may be shorter. Supplemental feeds are short-range only and never extend or invent schedules. epgN is an EPGenius list identifier, not a country code.",
     }
+    # Report actual programme-start depth by country and target day.
+    for country, programmes in sorted(country_programmes.items()):
+        daily_programmes = {str(day): 0 for day in range(DAYS)}
+        daily_channels = {str(day): set() for day in range(DAYS)}
+        for programme in programmes:
+            start = parse_xmltv_timestamp(programme.get("start"))
+            if start:
+                day = (start.date() - now.date()).days
+                if 0 <= day < DAYS:
+                    daily_programmes[str(day)] += 1
+                    daily_channels[str(day)].add(programme.get("channel", ""))
+        day_sets = [daily_channels[str(day)] for day in range(DAYS)]
+        all_days_channels = set.intersection(*day_sets) if day_sets else set()
+        report["country_coverage"][country.upper()] = {
+            "target_days": DAYS,
+            "programme_starts_by_day": daily_programmes,
+            "channels_with_programmes_by_day": {day: len(ids) for day, ids in daily_channels.items()},
+            "channels_with_programmes_on_all_target_days": len(all_days_channels),
+            "country_channels": len(country_channels[country]),
+        }
     (ROOT / "status.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     shutil.rmtree(WORK, ignore_errors=True)
     print(json.dumps(report, indent=2))
