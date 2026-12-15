@@ -1,0 +1,32 @@
+name: Audit supplemental EPG sources
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/audit_supplemental_sources.py'
+      - '.github/workflows/audit-supplemental-sources.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: worldepg-supplemental-audit
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download and inspect candidate feeds (one request per file)
+        run: python scripts/audit_supplemental_sources.py
+      - name: Upload audit report
+        if: always() && hashFiles('supplemental-source-audit.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: supplemental-source-audit
+          path: supplemental-source-audit.json
+          retention-days: 30
