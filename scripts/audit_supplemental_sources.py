@@ -22,7 +22,7 @@ RELEASE_BASE = "https://github.com/AT78/worldepg/releases/download/latest"
 FILES_RE = re.compile(r"""(?:https?:)?//epg[.]lat/files/([A-Za-z0-9_-]+)[.]xml[.]gz|href=["']/files/([A-Za-z0-9_-]+)[.]xml[.]gz""", re.I)
 NOW = datetime.now(timezone.utc)
 OUT = Path("supplemental-source-audit.json")
-DETAILED_COUNTRIES = {"GB", "US", "FR"}
+DETAILED_COUNTRIES = {"GB", "US", "FR", "CY", "GR"}
 
 def request(url: str, timeout: int = 180) -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": "worldepg-compatibility-audit/2.0"})
@@ -186,8 +186,20 @@ def audit_country(item):
             lat_id_prefixes[cid.split(".")[0][:40]] += 1
         explicit_countries.update(metadata["countries"])
     lat_unmatched_programmes = sum(n for cid, n in lat_counts.items() if cid not in matched_lat_ids)
+    exact_name_mismatches = []
+    for cid in exact_ids:
+        lat_set = {norm(n) for n in lat_channels[cid]["names"] if norm(n)}
+        prod_set = {norm(n) for n in prod_channels[cid]["names"] if norm(n)}
+        if lat_set and prod_set and not (lat_set & prod_set):
+            exact_name_mismatches.append({
+                "channel_id": cid,
+                "epg_lat_names": lat_channels[cid]["names"][:4],
+                "production_names": prod_channels[cid]["names"][:4],
+            })
     row.update({
         "exact_channel_id_matches": len(exact_ids),
+        "exact_id_display_name_mismatches": len(exact_name_mismatches),
+        "exact_id_display_name_mismatch_examples": exact_name_mismatches[:25],
         "unique_normalized_name_candidate_pairs": len(unique_name_pairs),
         "ambiguous_shared_display_names": ambiguous_names,
         "conflicting_display_name_candidate_pairs": conflicting_name_pairs,
