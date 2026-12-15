@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Read-only audit of epgshare01 XMLTV feeds; never changes production outputs."""
+from __future__ import annotations
+import gzip, io, json, re, sys, time, urllib.request, urllib.error
+import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timezone
+from pathlib import Path
+
+BASE = "https://epgshare01.online/epgshare01/"
+RELEASE = "https://github.com/AT78/worldepg/releases/download/latest"
+NOW = datetime.now(timezone.utc)
+OUT = Path("epgshare01-audit.json")
+PRIORITY = {
+    "UK1": "GB", "US1": "US", "US_LOCALS2": "US",
+    "CA2": "CA", "AU1": "AU", "DE1": "DE", "FR1": "FR",
+}
+SPECIAL = {"ALL_SOURCES1", "DUMMY_CHANNELS", "US_SPORTS1", "US_LOCALS2",
+           "ALJAZEERA1", "ASIANTELEVISION1", "BEIN1", "DELUXEMUSIC1",
+           "DIRECTVSPORTS1", "DISTROTV1", "DRAFTKINGS1", "FANDUEL1",
+           "PAC-12", "PLEX1", "POWERNATION1", "RAKUTEN1", "RAKUTEN_DE1",
+           "RAKUTEN_EN1", "RAKUTEN_ES1", "RAKUTEN_FR1", "RAKUTEN_IT1",
+           "RAKUTEN_NL1", "RAKUTEN_PL1", "RALLY_TV1", "SPORTKLUB1",
+           "SSPORTPLUS1", "TBNPLUS1", "THESPORTPLUS1", "viva-russia.ru"}
+ISO2 = set("""AE AL AR AT AU BA BB BE BG BR CA CH CL CO CR CY CZ DE DK DO EC EG ES FI FR GB GR HK HR HU ID IE IL IN IT JM JP KE KR LT LV MT MX MY NG NL NO NZ PA PE PH PK PL PT RO RS SA SE SG SK SV TR US UY VN ZA""".split())
+
+def get(url, timeout=180, limit=100*1024*1024):
+    req = urllib.request.Request(url, headers={"User-Agent":"worldepg-epgshare01-audit/1.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        if r.status != 200: raise RuntimeError(f"HTTP {r.status}")
+        data = r.read(limit + 1)
+        if len(data) > limit: raise RuntimeError(f"download exceeds {limit} bytes")
+        return data, r.headers.get("Last-Modified"), r.geturl()
+
+def discover():
+    html, _, _ = get(BASE, 60, 8*1024*1024)
+    names = sorted(set(re.findall(r'epg_ripper_([A-Za-z0-9_.-]+)\.xml\.gz', html.decode("utf-8","replace"))))
+    if not names: raise RuntimeError("No epg_ripper XML gzip feeds found in directory listing")
+    return names
+
+def country_for(tag):
+    if tag in PRIORITY: return PRIORITY[tag]
+    if tag in SPECIAL or tag in {"US2"}: return None
+    m = re.fullmatch(r"([A-Z]{2})\d+", tag.upper())
+    if m and m.group(1) in ISO2: return m.group(1)
+    return None
+
+def parse_ts(s):
+    m = re.match(r"^(\d{14})(?:\s*([+-])(\d{2})(\d{2}))?", s or "")
+    if not m: return None
+    try:
+        d = datetime.strptime(m.group(1), "%Y%m%d%H%M%S")
+        if m.group(2):
+            from datetime import timedelta
+            mins = (int(m.group(3))*60+int(m.group(4))) * (1 if m.group(2)=="+" else -1)
+            return d.replace(tzinfo=timezone(timedelta(minutes=mins))).astimezone(timezone.utc)
+        return d.replace(tzinfo=timezone.utc)
+    except ValueError: return None
+
+def inspect(data):
+    if not data.startswith(b"\x1f\x8b"): raise ValueError("invalid gzip signature")
+    channels = {}
+    programmes = 0
+    invalid = 0
+    starts = {str(i):0 for i in range(7)}
+    channel_days = {str(i):set() for i in range(7)}
+    min_start = None
+    max_stop = None
+    with gzip.GzipFile(fileobj=io.BytesIO(data)) as gz:
+        for _, el in ET.iterparse(gz, events=("end",)):
+            if el.tag == "channel":
+                cid = el.get("id")
+                if cid: channels[cid] = [((n.text or "").strip()) for n in el.findall("display-name") if (n.text or "").strip()]
+                el.clear()
+            elif el.tag == "programme":
+                programmes += 1
+                st, sp = parse_ts(el.get("start","")), parse_ts(el.get("stop",""))
+                if not st or not sp or sp <= st: invalid += 1
+                else:
+                    delta = (st.date()-NOW.date()).days
+                    if 0 <= delta <= 6:
+                        starts[str(delta)] += 1
+                        channel_days[str(delta)].add(el.get("channel",""))
+                    min_start = st if min_start is None or st < min_start else min_start
+                    max_stop = sp if max_stop is None or sp > max_stop else max_stop
+                el.clear()
+    return {"channels":channels, "programme_count":programmes, "invalid_times":invalid,
+            "programme_starts_by_day":starts,
+            "channels_with_programmes_by_day":{k:len(v) for k,v in channel_days.items()},
+            "earliest_programme_start_utc":min_start.isoformat() if min_start else None,
+            "latest_programme_stop_utc":max_stop.isoformat() if max_stop else None}
+
+def audit_one(tag):
+    t=time.monotonic(); url=BASE+f"epg_ripper_{tag}.xml.gz"
+    row={"feed_tag":tag,"url":url,"country_candidate":country_for(tag)}
+    try:
+        data, modified, final_url=get(url)
+        parsed=inspect(data)
+        row.update({"result":"valid","http_status":200,"last_modified":modified,
+                    "final_url":final_url,"compressed_bytes":len(data),
+                    "channel_count":len(parsed["channels"]), **{k:v for k,v in parsed.items() if k!="channels"}})
+        cc=country_for(tag)
+        if cc:
+            try:
+                raw,_,_=get(f"{RELEASE}/{cc.lower()}.xml",180,150*1024*1024)
+                baseline=inspect(raw)
+                exact=set(parsed["channels"]) & set(baseline["channels"])
+                row.update({"production_baseline":"available","production_channel_count":len(baseline["channels"]),
+                            "exact_channel_id_matches":len(exact),
+                            "epgshare_channels_unmatched_by_exact_id":len(set(parsed["channels"])-set(baseline["channels"])),
+                            "production_channels_unmatched_by_exact_id":len(set(baseline["channels"])-set(parsed["channels"]))})
+            except urllib.error.HTTPError as e:
+                row["production_baseline"]="missing" if e.code==404 else f"http_{e.code}"
+            except Exception as e: row["production_baseline_error"]=f"{type(e).__name__}: {e}"[:300]
+    except Exception as e:
+        row.update({"result":"failed","error":f"{type(e).__name__}: {e}"[:400]})
+    row["elapsed_seconds"]=round(time.monotonic()-t,2)
+    print(f'{tag}: {row["result"]}; channels={row.get("channel_count","-")}; programmes={row.get("programme_count","-")}',flush=True)
+    return row
+
+def main():
+    tags=discover()
+    available=set(tags)
+    priority_missing=sorted(set(PRIORITY)-available)
+    initial=[x for x in PRIORITY if x in available]
+    print(f"Discovered {len(tags)} XMLTV feeds. Priority phase: {initial}",flush=True)
+    results=[]
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        fs={pool.submit(audit_one,t):t for t in initial}
+        for f in as_completed(fs): results.append(f.result())
+    valid_priority=sum(r["result"]=="valid" for r in results)
+    # Expand to every country-coded feed only if all priority downloads passed.
+    expanded=False
+    if not priority_missing and valid_priority==len(initial):
+        rest=[t for t in tags if t not in initial and country_for(t)]
+        print(f"Priority phase passed ({valid_priority}/{len(initial)}); expanding to {len(rest)} additional country feeds.",flush=True)
+        expanded=True
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            fs={pool.submit(audit_one,t):t for t in rest}
+            for f in as_completed(fs): results.append(f.result())
+    else:
+        print(f"Priority phase did not fully pass ({valid_priority}/{len(initial)} valid; missing={priority_missing}); expansion withheld.",flush=True)
+    results.sort(key=lambda r:r["feed_tag"])
+    report={"generated_utc":NOW.isoformat(),"directory":BASE,"discovered_xml_gz_files":len(tags),
+            "priority_tags":list(PRIORITY),"priority_missing":priority_missing,
+            "priority_valid":valid_priority,"expanded_to_all_country_coded_feeds":expanded,
+            "audited_feeds":len(results),"valid_feeds":sum(r["result"]=="valid" for r in results),
+            "failed_feeds":sum(r["result"]!="valid" for r in results),
+            "country_feed_classification":"Only tags matching a known ISO alpha-2 country code plus numeric suffix are treated as country candidates; service/combined feeds are excluded from country expansion.",
+            "results":results,
+            "safety_notes":["Read-only audit; no production config, builder, release assets or latest URLs are modified.",
+            "Country candidate is inferred from filename and must be checked against channel identities before integration.",
+            "Programme start-day histograms use UTC calendar dates and count only valid starts in offsets 0-6.",
+            "Exact channel ID overlap is evidence for review, not automatic permission to merge."]}
+    OUT.write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
+    print(json.dumps({k:v for k,v in report.items() if k!="results"},indent=2),flush=True)
+    if valid_priority != len(initial) or priority_missing: sys.exit("Priority feed audit incomplete or failed; country expansion withheld.")
+
+if __name__=="__main__": main()
