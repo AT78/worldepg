@@ -1,174 +1,225 @@
 #!/usr/bin/env python3
-"""One-pass, read-only audit of candidate supplemental XMLTV feeds."""
+"""Read-only epg.lat compatibility audit against the currently published country feeds."""
 from __future__ import annotations
-import gzip, json, re, sys, time, urllib.request, urllib.error
+
+import gzip
+import io
+import json
+import re
+import sys
+import time
+import unicodedata
+import urllib.error
+import urllib.request
 import xml.etree.ElementTree as ET
-from collections import Counter
+from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 
-OPEN_EPG_SAMPLES = [
-    ("open_epg", "GB", "https://www.open-epg.com/files/unitedkingdom.xml.gz"),
-    ("open_epg", "US", "https://www.open-epg.com/files/unitedstates.xml.gz"),
-    ("open_epg", "FR", "https://www.open-epg.com/files/france.xml.gz"),
-]
 DIRECTORY_URL = "https://ge.m3uiptv.com/epg-tv-xml/"
-EPG_LAT_FILES_RE = re.compile(r"""(?:https?:)?//epg[.]lat/files/([A-Za-z0-9_-]+)[.]xml[.]gz|href=["']/files/([A-Za-z0-9_-]+)[.]xml[.]gz""", re.I)
-OUT = Path("supplemental-source-audit.json")
+RELEASE_BASE = "https://github.com/AT78/worldepg/releases/download/latest"
+FILES_RE = re.compile(r"""(?:https?:)?//epg[.]lat/files/([A-Za-z0-9_-]+)[.]xml[.]gz|href=["']/files/([A-Za-z0-9_-]+)[.]xml[.]gz""", re.I)
 NOW = datetime.now(timezone.utc)
+OUT = Path("supplemental-source-audit.json")
+DETAILED_COUNTRIES = {"GB", "US", "FR"}
 
-def ts(value):
-    if not value:
-        return None
-    m = re.match(r"^(\d{14})(?:\s*([+-]\d{4}))?", value.strip())
-    if not m:
-        return None
-    try:
-        d = datetime.strptime(m.group(1), "%Y%m%d%H%M%S")
-        off = m.group(2)
-        if off:
-            from datetime import timedelta
-            mins = (int(off[1:3]) * 60 + int(off[3:5])) * (1 if off[0] == "+" else -1)
-            return d.replace(tzinfo=timezone(timedelta(minutes=mins))).astimezone(timezone.utc)
-        return d.replace(tzinfo=timezone.utc)
-    except ValueError:
-        return None
+def request(url: str, timeout: int = 180) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": "worldepg-compatibility-audit/2.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as response:
+        return response.read()
 
-def discover_epg_lat_feeds():
-    """Read the provider directory and discover country XMLTV gzip URLs."""
-    req = urllib.request.Request(DIRECTORY_URL, headers={"User-Agent":"worldepg-supplemental-audit/1.0"})
-    with urllib.request.urlopen(req, timeout=60) as response:
-        html = response.read().decode("utf-8", "replace")
+def discover_feeds():
+    html = request(DIRECTORY_URL, 60).decode("utf-8", "replace")
     feeds = {}
-    for match in EPG_LAT_FILES_RE.finditer(html):
+    for match in FILES_RE.finditer(html):
         slug = (match.group(1) or match.group(2) or "").upper()
         if not slug or slug in {"US2", "US_SPORTS"}:
             continue
         country = "GB" if slug == "UK" else slug
         feeds[country] = f"https://epg.lat/files/{slug.lower()}.xml.gz"
     if not feeds:
-        raise ValueError("No country .xml.gz feed links found in the provider directory")
-    return [("epg_lat", country, feeds[country]) for country in sorted(feeds)]
+        raise RuntimeError("No epg.lat country feed URLs discovered")
+    return sorted(feeds.items())
 
-def audit(provider, country, url):
-    started = time.monotonic()
-    row = {"provider": provider, "country": country, "url": url}
-    req = urllib.request.Request(url, headers={"User-Agent":"worldepg-supplemental-audit/1.0"})
+def norm(value):
+    value = unicodedata.normalize("NFKD", value or "")
+    value = "".join(ch for ch in value if not unicodedata.combining(ch))
+    return re.sub(r"[^a-z0-9]+", " ", value.casefold()).strip()
+
+def parse_xml(stream, signatures=False):
+    channels = {}
+    programme_counts = Counter()
+    day_histogram = Counter()
+    invalid_times = 0
+    programme_keys = set() if signatures else None
+    for _, element in ET.iterparse(stream, events=("end",)):
+        if element.tag == "channel":
+            cid = element.get("id")
+            if cid:
+                names = [((node.text or "").strip()) for node in element.findall("display-name") if (node.text or "").strip()]
+                channels[cid] = names
+        elif element.tag == "programme":
+            cid = element.get("channel", "")
+            programme_counts[cid] += 1
+            start_raw, stop_raw = element.get("start", ""), element.get("stop", "")
+            start = parse_ts(start_raw)
+            stop = parse_ts(stop_raw)
+            if not start or not stop or stop <= start:
+                invalid_times += 1
+            else:
+                delta = (start.date() - NOW.date()).days
+                if -1 <= delta <= 9:
+                    day_histogram[str(delta)] += 1
+                if signatures:
+                    title = norm(element.findtext("title") or "")
+                    programme_keys.add((cid, start_raw, stop_raw, title))
+        element.clear()
+    return channels, programme_counts, day_histogram, invalid_times, programme_keys
+
+def parse_ts(value):
+    match = re.match(r"^(\d{14})(?:\s*([+-]\d{4}))?", value or "")
+    if not match:
+        return None
     try:
-        with urllib.request.urlopen(req, timeout=150) as response:
-            data = response.read()
-            row["http_status"] = response.status
-            row["content_type"] = response.headers.get("Content-Type")
-            row["download_bytes"] = len(data)
-        if not data.startswith(b"\x1f\x8b"):
-            raise ValueError("download did not have gzip magic bytes")
-        raw = gzip.decompress(data)  # forces full CRC/trailer validation
-        row["uncompressed_bytes"] = len(raw)
-        channels = set()
-        programme_ids = set()
-        keep_signatures = country in {"GB", "US", "FR"}
-        daily = Counter()
-        starts, ends = [], []
-        total_programmes = 0
-        invalid_times = 0
-        for event, el in ET.iterparse(__import__("io").BytesIO(raw), events=("end",)):
-            if el.tag == "channel":
-                cid = el.get("id")
-                if cid:
-                    channels.add(cid)
-            elif el.tag == "programme":
-                total_programmes += 1
-                channel = el.get("channel", "")
-                start, stop = ts(el.get("start")), ts(el.get("stop"))
-                if not start or not stop or stop <= start:
-                    invalid_times += 1
-                else:
-                    starts.append(start)
-                    ends.append(stop)
-                    delta = (start.date() - NOW.date()).days
-                    if -1 <= delta <= 9:
-                        daily[str(delta)] += 1
-                    if keep_signatures:
-                        programme_ids.add((channel, el.get("start"), (el.findtext("title") or "").strip().casefold()))
-            el.clear()
+        dt = datetime.strptime(match.group(1), "%Y%m%d%H%M%S")
+        offset = match.group(2)
+        if offset:
+            from datetime import timedelta
+            minutes = (int(offset[1:3]) * 60 + int(offset[3:5])) * (1 if offset[0] == "+" else -1)
+            return dt.replace(tzinfo=timezone(timedelta(minutes=minutes))).astimezone(timezone.utc)
+        return dt.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+def index_names(channels):
+    index = defaultdict(list)
+    for cid, names in channels.items():
+        for name in set(norm(x) for x in names):
+            if len(name) >= 3:
+                index[name].append(cid)
+    return index
+
+def audit_country(item):
+    country, epg_url = item
+    started = time.monotonic()
+    row = {"country": country, "epg_lat_url": epg_url}
+    detailed = country in DETAILED_COUNTRIES
+    try:
+        compressed = request(epg_url)
+        if not compressed.startswith(b"\x1f\x8b"):
+            raise ValueError("epg.lat response lacks gzip magic bytes")
+        with gzip.GzipFile(fileobj=io.BytesIO(compressed)) as stream:
+            lat_channels, lat_counts, lat_days, lat_invalid, lat_keys = parse_xml(stream, detailed)
         row.update({
-            "xml_parse": "ok",
-            "channel_count": len(channels),
-            "programme_count": total_programmes,
-            "invalid_programme_times": invalid_times,
-            "valid_programmes_within_7_days": sum(v for k,v in daily.items() if 0 <= int(k) <= 6),
-            "programme_start_day_histogram": dict(sorted(daily.items(), key=lambda x:int(x[0]))),
-            "earliest_programme_start_utc": min(starts).isoformat() if starts else None,
-            "latest_programme_start_utc": max(starts).isoformat() if starts else None,
-            "latest_programme_end_utc": max(ends).isoformat() if ends else None,
-            "channel_ids": sorted(channels) if keep_signatures else [],
-            "programme_keys": sorted(programme_ids) if keep_signatures else [],
+            "epg_lat_download_bytes": len(compressed),
+            "epg_lat_channel_count": len(lat_channels),
+            "epg_lat_programme_count": sum(lat_counts.values()),
+            "epg_lat_invalid_times": lat_invalid,
+            "epg_lat_start_day_histogram": dict(sorted(lat_days.items(), key=lambda x: int(x[0]))),
+        })
+    except Exception as exc:
+        row["epg_lat_error"] = f"{type(exc).__name__}: {exc}"[:400]
+        row["elapsed_seconds"] = round(time.monotonic() - started, 2)
+        print(f"{country}: epg.lat FAILED: {row['epg_lat_error']}", flush=True)
+        return row
+
+    baseline_url = f"{RELEASE_BASE}/{country.lower()}.xml"
+    try:
+        baseline = request(baseline_url)
+        prod_channels, prod_counts, prod_days, prod_invalid, prod_keys = parse_xml(io.BytesIO(baseline), detailed)
+        row.update({
+            "production_baseline": "ok",
+            "production_download_bytes": len(baseline),
+            "production_channel_count": len(prod_channels),
+            "production_programme_count": sum(prod_counts.values()),
+            "production_invalid_times": prod_invalid,
+            "production_start_day_histogram": dict(sorted(prod_days.items(), key=lambda x: int(x[0]))),
         })
     except urllib.error.HTTPError as exc:
-        row.update({"error": f"HTTP {exc.code}", "http_status": exc.code})
+        if exc.code == 404:
+            row["production_baseline"] = "no_country_asset"
+        else:
+            row["production_baseline"] = f"http_{exc.code}"
+        row["elapsed_seconds"] = round(time.monotonic() - started, 2)
+        print(f"{country}: epg.lat OK; production baseline {row['production_baseline']}", flush=True)
+        return row
     except Exception as exc:
-        row["error"] = f"{type(exc).__name__}: {exc}"[:500]
+        row["production_baseline"] = "error"
+        row["production_error"] = f"{type(exc).__name__}: {exc}"[:400]
+        row["elapsed_seconds"] = round(time.monotonic() - started, 2)
+        print(f"{country}: production comparison FAILED: {row['production_error']}", flush=True)
+        return row
+
+    exact_ids = set(lat_channels) & set(prod_channels)
+    lat_names = index_names(lat_channels)
+    prod_names = index_names(prod_channels)
+    unique_name_pairs = []
+    ambiguous_names = 0
+    for name in set(lat_names) & set(prod_names):
+        left, right = lat_names[name], prod_names[name]
+        if len(left) == 1 and len(right) == 1 and left[0] not in exact_ids and right[0] not in exact_ids:
+            unique_name_pairs.append((left[0], right[0], name))
+        elif left and right:
+            ambiguous_names += 1
+
+    matched_lat_ids = set(exact_ids) | {p[0] for p in unique_name_pairs}
+    matched_prod_ids = set(exact_ids) | {p[1] for p in unique_name_pairs}
+    lat_unmatched_programmes = sum(n for cid, n in lat_counts.items() if cid not in matched_lat_ids)
+    row.update({
+        "exact_channel_id_matches": len(exact_ids),
+        "unique_normalized_name_candidate_pairs": len(unique_name_pairs),
+        "ambiguous_shared_display_names": ambiguous_names,
+        "epg_lat_channels_unmatched_by_exact_id_or_unique_name": len(set(lat_channels) - matched_lat_ids),
+        "production_channels_unmatched_by_exact_id_or_unique_name": len(set(prod_channels) - matched_prod_ids),
+        "epg_lat_programmes_on_unmatched_channels": lat_unmatched_programmes,
+        "epg_lat_programmes_on_candidate_matched_channels": sum(n for cid, n in lat_counts.items() if cid in matched_lat_ids),
+    })
+    if detailed:
+        row["unique_name_candidate_examples"] = [
+            {"epg_lat_channel_id": left, "epg_lat_display_name": next((n for n in lat_channels[left] if norm(n) == name), ""),
+             "production_channel_id": right, "production_display_name": next((n for n in prod_channels[right] if norm(n) == name), "")}
+            for left, right, name in unique_name_pairs[:100]
+        ]
+        if lat_keys is not None and prod_keys is not None:
+            mapped = {left: right for left, right, _ in unique_name_pairs}
+            mapped.update({cid: cid for cid in exact_ids})
+            mapped_lat = {(mapped[cid], start, stop, title) for cid, start, stop, title in lat_keys if cid in mapped}
+            row["matched_channel_programme_key_overlap"] = len(mapped_lat & prod_keys)
+            row["epg_lat_unique_programme_keys_on_matched_channels"] = len(mapped_lat - prod_keys)
     row["elapsed_seconds"] = round(time.monotonic() - started, 2)
-    print(f"{provider} {country}: " + (f"{row.get('channel_count')} channels / {row.get('programme_count')} programmes / end {row.get('latest_programme_end_utc')}" if row.get("xml_parse") == "ok" else row.get("error","failed")), flush=True)
+    print(f"{country}: {len(lat_channels)} epg.lat channels; {len(exact_ids)} exact IDs; {len(unique_name_pairs)} unique-name candidates; {row.get('production_baseline')}", flush=True)
     return row
 
 def main():
-    discovery_error = None
-    try:
-        epg_lat_samples = discover_epg_lat_feeds()
-    except Exception as exc:
-        discovery_error = f"{type(exc).__name__}: {exc}"[:500]
-        # Retain the three previously verified markets if directory discovery is unavailable.
-        epg_lat_samples = [
-            ("epg_lat", "GB", "https://epg.lat/files/uk.xml.gz"),
-            ("epg_lat", "US", "https://epg.lat/files/us.xml.gz"),
-            ("epg_lat", "FR", "https://epg.lat/files/fr.xml.gz"),
-        ]
-    samples = OPEN_EPG_SAMPLES + epg_lat_samples
-    results = [audit(*sample) for sample in samples]  # one request per discovered feed
-    comparisons = []
-    by_country = {}
-    for row in results:
-        if row.get("xml_parse") == "ok":
-            by_country.setdefault(row["country"], {})[row["provider"]] = row
-    for country, feeds in by_country.items():
-        if len(feeds) == 2:
-            a, b = feeds["open_epg"], feeds["epg_lat"]
-            ca, cb = set(a["channel_ids"]), set(b["channel_ids"])
-            pa, pb = set(map(tuple, a["programme_keys"])), set(map(tuple, b["programme_keys"]))
-            comparisons.append({
-                "country": country,
-                "shared_channel_ids": len(ca & cb),
-                "open_epg_only_channel_ids": len(ca - cb),
-                "epg_lat_only_channel_ids": len(cb - ca),
-                "shared_programme_keys": len(pa & pb),
-                "open_epg_only_programme_keys": len(pa - pb),
-                "epg_lat_only_programme_keys": len(pb - pa),
-            })
-    # Omit raw IDs and signatures from the report; retain compact audit metrics.
-    for row in results:
-        row.pop("channel_ids", None)
-        row.pop("programme_keys", None)
+    feeds = discover_feeds()
+    print(f"Discovered {len(feeds)} epg.lat country feeds; starting read-only comparisons.", flush=True)
+    results = []
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [pool.submit(audit_country, item) for item in feeds]
+        for future in as_completed(futures):
+            results.append(future.result())
+    results.sort(key=lambda row: row["country"])
     report = {
         "audit_generated_utc": NOW.isoformat(),
-        "policy": "one download per selected file; no retry; no production integration",
-        "directory_url": DIRECTORY_URL,
-        "directory_discovery_error": discovery_error,
-        "discovered_epg_lat_country_feeds": len(epg_lat_samples),
-        "samples": results,
-        "cross_source_comparison": comparisons,
+        "purpose": "Read-only epg.lat compatibility audit against current latest-release country feeds; no production integration.",
+        "epg_lat_country_feeds_discovered": len(feeds),
+        "epg_lat_feeds_validated": sum("epg_lat_channel_count" in r for r in results),
+        "production_country_assets_compared": sum(r.get("production_baseline") == "ok" for r in results),
+        "countries_with_no_production_asset": [r["country"] for r in results if r.get("production_baseline") == "no_country_asset"],
+        "country_results": results,
+        "matching_policy": "Exact channel IDs are counted as direct matches. Display-name matches are candidates only when the normalized name is unique in both feeds; they are never auto-mapped or merged.",
         "notes": [
-            "Daily histogram is based on programme start date relative to audit UTC date.",
-            "A seven-day claim requires meaningful valid programme coverage on days 0 through 6, not merely a distant latest end time.",
-            "Source catalogue counts are not treated as verified download counts.",
-            "Only GB, US and FR retain channel/programme signatures for cross-provider overlap; other countries retain aggregate schedule-depth metrics."
+            "A matching display name is not proof of channel identity; candidate pairs require review before any mapping is used.",
+            "Programme-key overlap is calculated only for GB, US and FR, using channel mapping candidates plus exact IDs.",
+            "Schedule depth uses valid programme start dates relative to audit UTC date; no schedule extension is performed.",
+            "This audit does not modify production config, generated feeds, or release assets."
         ]
     }
     OUT.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2))
-    # The audit report is useful even when one feed fails; fail the job only if all downloads fail.
-    if not any(r.get("xml_parse") == "ok" for r in results):
-        sys.exit("No sample feed from either provider passed download, gzip and XML checks.")
+    if not report["epg_lat_feeds_validated"]:
+        sys.exit("No epg.lat country feed passed download, gzip and XML checks.")
 
 if __name__ == "__main__":
     main()
