@@ -7,14 +7,13 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
-SAMPLES = [
+OPEN_EPG_SAMPLES = [
     ("open_epg", "GB", "https://www.open-epg.com/files/unitedkingdom.xml.gz"),
     ("open_epg", "US", "https://www.open-epg.com/files/unitedstates.xml.gz"),
     ("open_epg", "FR", "https://www.open-epg.com/files/france.xml.gz"),
-    ("epg_lat", "GB", "https://epg.lat/files/uk.xml.gz"),
-    ("epg_lat", "US", "https://epg.lat/files/us.xml.gz"),
-    ("epg_lat", "FR", "https://epg.lat/files/fr.xml.gz"),
 ]
+DIRECTORY_URL = "https://ge.m3uiptv.com/epg-tv-xml/"
+EPG_LAT_FILES_RE = re.compile(r"""(?:https?:)?//epg[.]lat/files/([A-Za-z0-9_-]+)[.]xml[.]gz|href=["']/files/([A-Za-z0-9_-]+)[.]xml[.]gz""", re.I)
 OUT = Path("supplemental-source-audit.json")
 NOW = datetime.now(timezone.utc)
 
@@ -35,6 +34,22 @@ def ts(value):
     except ValueError:
         return None
 
+def discover_epg_lat_feeds():
+    """Read the provider directory and discover country XMLTV gzip URLs."""
+    req = urllib.request.Request(DIRECTORY_URL, headers={"User-Agent":"worldepg-supplemental-audit/1.0"})
+    with urllib.request.urlopen(req, timeout=60) as response:
+        html = response.read().decode("utf-8", "replace")
+    feeds = {}
+    for match in EPG_LAT_FILES_RE.finditer(html):
+        slug = (match.group(1) or match.group(2) or "").upper()
+        if not slug or slug in {"US2", "US_SPORTS"}:
+            continue
+        country = "GB" if slug == "UK" else slug
+        feeds[country] = f"https://epg.lat/files/{slug.lower()}.xml.gz"
+    if not feeds:
+        raise ValueError("No country .xml.gz feed links found in the provider directory")
+    return [("epg_lat", country, feeds[country]) for country in sorted(feeds)]
+
 def audit(provider, country, url):
     started = time.monotonic()
     row = {"provider": provider, "country": country, "url": url}
@@ -51,6 +66,7 @@ def audit(provider, country, url):
         row["uncompressed_bytes"] = len(raw)
         channels = set()
         programme_ids = set()
+        keep_signatures = country in {"GB", "US", "FR"}
         daily = Counter()
         starts, ends = [], []
         total_programmes = 0
@@ -72,7 +88,8 @@ def audit(provider, country, url):
                     delta = (start.date() - NOW.date()).days
                     if -1 <= delta <= 9:
                         daily[str(delta)] += 1
-                    programme_ids.add((channel, el.get("start"), (el.findtext("title") or "").strip().casefold()))
+                    if keep_signatures:
+                        programme_ids.add((channel, el.get("start"), (el.findtext("title") or "").strip().casefold()))
             el.clear()
         row.update({
             "xml_parse": "ok",
@@ -84,8 +101,8 @@ def audit(provider, country, url):
             "earliest_programme_start_utc": min(starts).isoformat() if starts else None,
             "latest_programme_start_utc": max(starts).isoformat() if starts else None,
             "latest_programme_end_utc": max(ends).isoformat() if ends else None,
-            "channel_ids": sorted(channels),
-            "programme_keys": sorted(programme_ids),
+            "channel_ids": sorted(channels) if keep_signatures else [],
+            "programme_keys": sorted(programme_ids) if keep_signatures else [],
         })
     except urllib.error.HTTPError as exc:
         row.update({"error": f"HTTP {exc.code}", "http_status": exc.code})
@@ -96,7 +113,19 @@ def audit(provider, country, url):
     return row
 
 def main():
-    results = [audit(*sample) for sample in SAMPLES]  # exactly one request per file
+    discovery_error = None
+    try:
+        epg_lat_samples = discover_epg_lat_feeds()
+    except Exception as exc:
+        discovery_error = f"{type(exc).__name__}: {exc}"[:500]
+        # Retain the three previously verified markets if directory discovery is unavailable.
+        epg_lat_samples = [
+            ("epg_lat", "GB", "https://epg.lat/files/uk.xml.gz"),
+            ("epg_lat", "US", "https://epg.lat/files/us.xml.gz"),
+            ("epg_lat", "FR", "https://epg.lat/files/fr.xml.gz"),
+        ]
+    samples = OPEN_EPG_SAMPLES + epg_lat_samples
+    results = [audit(*sample) for sample in samples]  # one request per discovered feed
     comparisons = []
     by_country = {}
     for row in results:
@@ -123,12 +152,16 @@ def main():
     report = {
         "audit_generated_utc": NOW.isoformat(),
         "policy": "one download per selected file; no retry; no production integration",
+        "directory_url": DIRECTORY_URL,
+        "directory_discovery_error": discovery_error,
+        "discovered_epg_lat_country_feeds": len(epg_lat_samples),
         "samples": results,
         "cross_source_comparison": comparisons,
         "notes": [
             "Daily histogram is based on programme start date relative to audit UTC date.",
             "A seven-day claim requires meaningful valid programme coverage on days 0 through 6, not merely a distant latest end time.",
-            "Source catalogue counts are not treated as verified download counts."
+            "Source catalogue counts are not treated as verified download counts.",
+            "Only GB, US and FR retain channel/programme signatures for cross-provider overlap; other countries retain aggregate schedule-depth metrics."
         ]
     }
     OUT.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
