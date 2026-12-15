@@ -174,7 +174,7 @@ def audit_one(tag):
         parsed=inspect(data)
         row.update({"result":"valid","http_status":200,"last_modified":modified,
                     "final_url":final_url,"compressed_bytes":len(data),
-                    "channel_count":len(parsed["channels"]), **{k:v for k,v in parsed.items() if k not in {"channels", "programme_keys"}})
+                    "channel_count":len(parsed["channels"]), **{k:v for k,v in parsed.items() if k not in {"channels", "programme_keys"}}})
         cc=country_for(tag)
         if cc:
             try:
