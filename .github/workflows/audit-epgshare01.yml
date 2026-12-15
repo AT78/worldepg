@@ -1,0 +1,31 @@
+name: Audit epgshare01 source
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/audit_epgshare01.py'
+      - '.github/workflows/audit-epgshare01.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: worldepg-epgshare01-audit
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Audit priority feeds, then all country-coded feeds
+        run: python scripts/audit_epgshare01.py
+      - name: Upload audit report
+        if: always() && hashFiles('epgshare01-audit.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: epgshare01-audit
+          path: epgshare01-audit.json
+          retention-days: 30
