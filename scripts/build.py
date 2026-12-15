@@ -215,6 +215,7 @@ def main() -> None:
             feed_status.append({
                 "feed": feed["name"], "epgenius_id": feed["id"], "download": "ok",
                 "channels_seen": feed_channels, "programmes_in_window_seen": feed_programmes,
+                "quality": "usable" if feed_programmes > 0 else ("no_channels" if feed_channels == 0 else "no_programmes_in_window"),
                 "download_bytes": path.stat().st_size,
             })
         except Exception as exc:
@@ -258,17 +259,27 @@ def main() -> None:
         (country_dir / f"{country}.xml").write_bytes(xml_bytes(channels, country_programmes[country]))
 
     succeeded = sum(1 for row in feed_status if row["download"] == "ok")
+    feeds_without_programmes = [
+        row["feed"] for row in feed_status
+        if row.get("download") == "ok" and row.get("programmes_in_window_seen", 0) == 0
+    ]
     report = {
         "generated_utc": started.isoformat(),
+        "build_completed_utc": datetime.now(timezone.utc).isoformat(),
         "target_days": DAYS,
         "upstream_repository": REPOSITORY,
         "upstream_feed_count": len(feeds),
         "feeds_downloaded_and_parsed": succeeded,
         "feeds_failed_or_invalid": len(feeds) - succeeded,
+        "feeds_without_programmes_in_window": len(feeds_without_programmes),
+        "feeds_without_programmes": feeds_without_programmes,
         "feeds": feed_status,
         "channels": len(channel_nodes),
         "programmes": len(programme_nodes),
         "country_feeds": len(country_channels),
+        "countries_with_feeds": sorted(country_channels),
+        "iso_country_codes_configured": len(COUNTRY_CODES),
+        "iso_country_codes_without_feeds": sorted(COUNTRY_CODES - set(country_channels)),
         "country_method": "XMLTV channel country element, then ISO-3166-1 alpha-2 channel-ID suffix",
         "coverage_note": "Seven-day target window. Actual schedule depth depends on each upstream feed. epgN is an EPGenius list identifier, not a country code.",
     }
