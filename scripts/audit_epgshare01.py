@@ -70,6 +70,7 @@ def inspect(data):
     max_stop = None
     timeshift_channels = []
     timeshift_programme_titles = []
+    timeshift_channel_programmes = 0
     with stream as source:
         for _, el in ET.iterparse(source, events=("end",)):
             if el.tag == "channel":
@@ -77,15 +78,22 @@ def inspect(data):
                 names = [((n.text or "").strip()) for n in el.findall("display-name") if (n.text or "").strip()]
                 if cid:
                     channels[cid] = names
-                    if "timeshift" in (cid + " " + " ".join(names)).casefold():
+                    searchable = (cid + " " + " ".join(names)).casefold()
+                    normalized = searchable.replace(" ", "").replace("_", "").replace("-", "")
+                    if cid.casefold() in {"ts", "timeshift"} or "timeshift" in normalized:
                         timeshift_channels.append({"id": cid, "display_names": names[:5]})
                 el.clear()
             elif el.tag == "programme":
                 programmes += 1
                 st, sp = parse_ts(el.get("start", "")), parse_ts(el.get("stop", ""))
                 title = (el.findtext("title") or "").strip()
-                if "timeshift" in title.casefold() and len(timeshift_programme_titles) < 100:
-                    timeshift_programme_titles.append({"channel_id": el.get("channel", ""), "title": title})
+                programme_channel = el.get("channel", "")
+                is_ts_channel = programme_channel.casefold() in {"ts", "timeshift"}
+                if is_ts_channel:
+                    timeshift_channel_programmes += 1
+                normalized_title = title.casefold().replace(" ", "").replace("_", "").replace("-", "")
+                if (is_ts_channel or "timeshift" in normalized_title) and len(timeshift_programme_titles) < 100:
+                    timeshift_programme_titles.append({"channel_id": programme_channel, "title": title})
                 if not st or not sp or sp <= st:
                     invalid += 1
                 else:
@@ -108,6 +116,7 @@ def inspect(data):
         "earliest_programme_start_utc": min_start.isoformat() if min_start else None,
         "latest_programme_stop_utc": max_stop.isoformat() if max_stop else None,
         "timeshift_named_channels": timeshift_channels,
+        "timeshift_channel_programme_count": timeshift_channel_programmes,
         "timeshift_programme_title_examples": timeshift_programme_titles,
     }
 
