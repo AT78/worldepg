@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 BASE = "https://epgshare01.online/epgshare01/"
+PRIMARY_API = "https://api.github.com/repos/ferteque/Curated-M3U-Repository/contents?ref=main"
 RELEASE = "https://github.com/AT78/worldepg/releases/download/latest"
 NOW = datetime.now(timezone.utc)
 OUT = Path("epgshare01-audit.json")
@@ -166,6 +167,73 @@ def inspect_worldwide_timeshift(data):
         "programme_examples": programme_title_examples,
     }
 
+
+def scan_primary_timeshift_sources():
+    """Trace synthetic TimeShift entries in the primary epgN feeds."""
+    try:
+        listing_data, _, _ = get(PRIMARY_API, 60, 8*1024*1024)
+        listing = json.loads(listing_data.decode("utf-8"))
+        feeds = [item for item in listing
+                 if item.get("type") == "file" and re.fullmatch(r"epg\d+\.xml\.gz", item.get("name", ""))]
+    except Exception as e:
+        return {"status":"failed", "error":f"{type(e).__name__}: {e}"[:400]}
+    def inspect_primary(item):
+        row = {"feed":item["name"], "newvision_channel":False, "timeshift_title_count":0,
+               "newvision_timeshift_title_count":0, "channel_names":[], "examples":[]}
+        try:
+            data, modified, _ = get(item.get("download_url") or
+                f"https://raw.githubusercontent.com/ferteque/Curated-M3U-Repository/main/{item['name']}",
+                180, 300*1024*1024)
+            if data[:2] != bytes((31,139)):
+                raise ValueError("primary feed is not gzip-compressed")
+            row["last_modified"] = modified
+            stream = gzip.GzipFile(fileobj=io.BytesIO(data))
+            root = None
+            with stream as source:
+                for event, el in ET.iterparse(source, events=("start","end")):
+                    if event == "start":
+                        if root is None: root = el
+                        continue
+                    if el.tag == "channel":
+                        cid = el.get("id","")
+                        names = [((n.text or "").strip()) for n in el.findall("display-name") if (n.text or "").strip()]
+                        if cid.casefold() == "newvision.uk":
+                            row["newvision_channel"] = True
+                            row["channel_names"] = names[:8]
+                        el.clear()
+                        if root is not None: root.clear()
+                    elif el.tag == "programme":
+                        cid = el.get("channel","")
+                        title = (el.findtext("title") or "").strip()
+                        normalized = title.casefold().replace(" ","").replace("_","").replace("-","")
+                        if "timeshift" in normalized:
+                            row["timeshift_title_count"] += 1
+                            if cid.casefold() == "newvision.uk":
+                                row["newvision_timeshift_title_count"] += 1
+                            if len(row["examples"]) < 20:
+                                row["examples"].append({"channel_id":cid,"title":title,"start":el.get("start","")})
+                        el.clear()
+                        if root is not None: root.clear()
+            row["result"] = "valid"
+        except Exception as e:
+            row["result"] = "failed"
+            row["error"] = f"{type(e).__name__}: {e}"[:300]
+        return row
+    results = []
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        futures = [pool.submit(inspect_primary, item) for item in feeds]
+        for future in as_completed(futures):
+            results.append(future.result())
+    results.sort(key=lambda x:x["feed"])
+    return {
+        "status":"scanned",
+        "discovered_primary_feeds":len(feeds),
+        "valid_primary_feeds":sum(x.get("result")=="valid" for x in results),
+        "failed_primary_feeds":[x for x in results if x.get("result")!="valid"],
+        "feeds_with_newvision_channel":[x for x in results if x.get("newvision_channel")],
+        "feeds_with_timeshift_titles":[x for x in results if x.get("timeshift_title_count",0)],
+    }
+
 def normalize_channel_name(value):
     return re.sub(r"[^a-z0-9]+", "", (value or "").casefold())
 
@@ -248,6 +316,7 @@ def main():
                                     **inspect_worldwide_timeshift(guide_data)}
     except Exception as e:
         worldwide_timeshift_scan = {"status":"failed", "error":f"{type(e).__name__}: {e}"[:400]}
+    primary_timeshift_scan = scan_primary_timeshift_sources()
     report={"generated_utc":NOW.isoformat(),"directory":BASE,"discovered_xml_gz_files":len(tags),
             "priority_tags":list(PRIORITY),"priority_missing":priority_missing,
             "priority_valid":valid_priority,"expanded_to_all_country_coded_feeds":expanded,
@@ -256,6 +325,7 @@ def main():
             "country_feed_classification":"Only tags matching a known ISO alpha-2 country code plus numeric suffix are treated as country candidates; service/combined feeds are excluded from country expansion.",
             "results":results,
             "production_worldwide_timeshift_scan":worldwide_timeshift_scan,
+            "primary_source_timeshift_scan":primary_timeshift_scan,
             "safety_notes":["Read-only audit; no production config, builder, release assets or latest URLs are modified.",
             "Country candidate is inferred from filename and must be checked against channel identities before integration.",
             "Programme start-day histograms use UTC calendar dates and count only valid starts in offsets 0-6.",
