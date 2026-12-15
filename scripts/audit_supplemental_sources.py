@@ -58,7 +58,9 @@ def parse_xml(stream, signatures=False):
             cid = element.get("id")
             if cid:
                 names = [((node.text or "").strip()) for node in element.findall("display-name") if (node.text or "").strip()]
-                channels[cid] = names
+                countries = [((node.text or "").strip().upper()) for node in element.findall("country") if (node.text or "").strip()]
+                channels[cid] = {"names": names, "countries": countries}
+            element.clear()
         elif element.tag == "programme":
             cid = element.get("channel", "")
             programme_counts[cid] += 1
@@ -74,7 +76,7 @@ def parse_xml(stream, signatures=False):
                 if signatures:
                     title = norm(element.findtext("title") or "")
                     programme_keys.add((cid, start_raw, stop_raw, title))
-        element.clear()
+            element.clear()
     return channels, programme_counts, day_histogram, invalid_times, programme_keys
 
 def parse_ts(value):
@@ -94,8 +96,8 @@ def parse_ts(value):
 
 def index_names(channels):
     index = defaultdict(list)
-    for cid, names in channels.items():
-        for name in set(norm(x) for x in names):
+    for cid, metadata in channels.items():
+        for name in set(norm(x) for x in metadata["names"]):
             if len(name) >= 3:
                 index[name].append(cid)
     return index
@@ -154,22 +156,44 @@ def audit_country(item):
     exact_ids = set(lat_channels) & set(prod_channels)
     lat_names = index_names(lat_channels)
     prod_names = index_names(prod_channels)
-    unique_name_pairs = []
+    candidate_names = defaultdict(set)
     ambiguous_names = 0
     for name in set(lat_names) & set(prod_names):
         left, right = lat_names[name], prod_names[name]
         if len(left) == 1 and len(right) == 1 and left[0] not in exact_ids and right[0] not in exact_ids:
-            unique_name_pairs.append((left[0], right[0], name))
+            candidate_names[(left[0], right[0])].add(name)
         elif left and right:
             ambiguous_names += 1
+    lat_degree = Counter(left for left, right in candidate_names)
+    prod_degree = Counter(right for left, right in candidate_names)
+    unique_name_pairs = [
+        (left, right, sorted(names)[0])
+        for (left, right), names in candidate_names.items()
+        if lat_degree[left] == 1 and prod_degree[right] == 1
+    ]
+    conflicting_name_pairs = len(candidate_names) - len(unique_name_pairs)
 
     matched_lat_ids = set(exact_ids) | {p[0] for p in unique_name_pairs}
     matched_prod_ids = set(exact_ids) | {p[1] for p in unique_name_pairs}
+    lat_id_suffixes = Counter()
+    lat_id_prefixes = Counter()
+    explicit_countries = Counter()
+    for cid, metadata in lat_channels.items():
+        match = re.search(r"[.]([a-z]{2})$", cid, re.I)
+        if match:
+            lat_id_suffixes[match.group(1).upper()] += 1
+        else:
+            lat_id_prefixes[cid.split(".")[0][:40]] += 1
+        explicit_countries.update(metadata["countries"])
     lat_unmatched_programmes = sum(n for cid, n in lat_counts.items() if cid not in matched_lat_ids)
     row.update({
         "exact_channel_id_matches": len(exact_ids),
         "unique_normalized_name_candidate_pairs": len(unique_name_pairs),
         "ambiguous_shared_display_names": ambiguous_names,
+        "conflicting_display_name_candidate_pairs": conflicting_name_pairs,
+        "epg_lat_explicit_country_values": dict(explicit_countries.most_common(30)),
+        "epg_lat_channel_id_two_letter_suffixes": dict(lat_id_suffixes.most_common(30)),
+        "epg_lat_channel_id_prefixes_without_two_letter_suffix": dict(lat_id_prefixes.most_common(20)),
         "epg_lat_channels_unmatched_by_exact_id_or_unique_name": len(set(lat_channels) - matched_lat_ids),
         "production_channels_unmatched_by_exact_id_or_unique_name": len(set(prod_channels) - matched_prod_ids),
         "epg_lat_programmes_on_unmatched_channels": lat_unmatched_programmes,
@@ -177,8 +201,8 @@ def audit_country(item):
     })
     if detailed:
         row["unique_name_candidate_examples"] = [
-            {"epg_lat_channel_id": left, "epg_lat_display_name": next((n for n in lat_channels[left] if norm(n) == name), ""),
-             "production_channel_id": right, "production_display_name": next((n for n in prod_channels[right] if norm(n) == name), "")}
+            {"epg_lat_channel_id": left, "epg_lat_display_name": next((n for n in lat_channels[left]["names"] if norm(n) == name), ""),
+             "production_channel_id": right, "production_display_name": next((n for n in prod_channels[right]["names"] if norm(n) == name), "")}
             for left, right, name in unique_name_pairs[:100]
         ]
         if lat_keys is not None and prod_keys is not None:
