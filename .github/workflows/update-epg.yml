@@ -56,7 +56,7 @@ jobs:
           countries="$(python -c 'import json; print(json.load(open("status.json", encoding="utf-8"))["country_feeds"])')"
           failed="$(python -c 'import json; print(json.load(open("status.json", encoding="utf-8"))["feeds_failed_or_invalid"])')"
           zero="$(python -c 'import json; print(json.load(open("status.json", encoding="utf-8")).get("feeds_without_programmes_in_window", 0))')"
-          notes="$(printf 'Automatically refreshed EPG feeds.\\n\\n- Build started: %s\\n- Build completed: %s\\n- Channels: %s\\n- Programmes in target window: %s\\n- Country feeds: %s\\n- Failed/invalid upstream feeds: %s\\n- Feeds with no in-window programmes: %s\\n\\nSee status.json for per-feed diagnostics and README for stable download URLs.' "$generated" "$completed" "$channels" "$programmes" "$countries" "$failed" "$zero")"
+          notes="$(printf 'Automatically refreshed EPG feeds.\n\n- Build started: %s\n- Build completed: %s\n- Channels: %s\n- Programmes in target window: %s\n- Country feeds: %s\n- Failed/invalid upstream feeds: %s\n- Feeds with no in-window programmes: %s\n\nSee status.json for per-feed diagnostics and README for stable download URLs.' "$generated" "$completed" "$channels" "$programmes" "$countries" "$failed" "$zero")"
 
           if gh release view latest >/dev/null 2>&1; then
             gh release edit latest --title "Latest EPG feeds" --notes "$notes" --latest
