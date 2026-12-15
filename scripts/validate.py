@@ -2,6 +2,7 @@
 """Validate generated XMLTV outputs without loading multi-million-row feeds into memory."""
 import gzip
 import json
+import re
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
@@ -37,6 +38,9 @@ def parse(path, compressed=False):
                 channel_id = element.get("channel")
                 if channel_id:
                     referenced_channels.add(channel_id)
+                title = (element.findtext("title") or "").strip()
+                if channel_id and channel_id.casefold() == "newvision.uk" and re.fullmatch(r"TimeShift\s+\d+", title, re.IGNORECASE):
+                    raise ValueError(f"{path}: synthetic TimeShift placeholder remains on newvision.uk")
                 programme_count += 1
 
             if element.tag in ("channel", "programme"):
