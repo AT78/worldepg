@@ -116,23 +116,33 @@ def run_one(source):
             return starts,{k:len(v) for k,v in chans.items()}
         matched_starts,matched_chans=daily(source_keys)
         new_starts,new_chans=daily(new)
-        # Conservative name-only audit: unique normalized names on both sides.
-        # This is evidence for manual review, never automatic integration.
-        source_name_index={}; base_name_index={}
-        for cid,names in parsed["channels"].items():
-            for name in {norm(n) for n in names if norm(n)}:
-                source_name_index.setdefault(name,set()).add(cid)
-        for cid,names in base["channels"].items():
-            for name in {norm(n) for n in names if norm(n)}:
-                base_name_index.setdefault(name,set()).add(cid)
-        name_pairs=set()
-        for name in set(source_name_index) & set(base_name_index):
-            if len(source_name_index[name])==1 and len(base_name_index[name])==1:
-                name_pairs.add((next(iter(source_name_index[name])),next(iter(base_name_index[name]))))
-        map_candidates={}
-        for scid,bcid in name_pairs: map_candidates.setdefault(scid,set()).add(bcid)
-        unique_name_map={scid:next(iter(bcids)) for scid,bcids in map_candidates.items() if len(bcids)==1}
+        # Conservative name-only audit: a source display-name alias must match
+        # the production channel's primary display name. Ignore short/numeric
+        # names, and reject one-to-many or many-to-one mappings.
+        base_primary_index={}
+        for bcid,bnames in base["channels"].items():
+            primary=norm(bnames[0]) if bnames else ""
+            if len(primary)>=4 and not primary.isdigit():
+                base_primary_index.setdefault(primary,set()).add(bcid)
+        source_candidates={}
+        for scid,snames in parsed["channels"].items():
+            matches={}
+            for source_name in snames:
+                key=norm(source_name)
+                if len(key)>=4 and not key.isdigit() and key in base_primary_index:
+                    for bcid in base_primary_index[key]:
+                        matches.setdefault(bcid,set()).add(key)
+            if matches: source_candidates[scid]=matches
+        # Keep only one source-to-production match and one-to-one production IDs.
+        proposed=[(scid,bcid,next(iter(names))) for scid,matches in source_candidates.items()
+                  if len(matches)==1 for bcid,names in matches.items()]
+        production_use={}
+        for scid,bcid,matched_name in proposed: production_use.setdefault(bcid,set()).add(scid)
+        unique_name_map={scid:bcid for scid,bcid,_ in proposed if len(production_use[bcid])==1}
+        name_map_detail={scid:{"production_id":bcid,"matched_name":matched_name}
+                         for scid,bcid,matched_name in proposed if unique_name_map.get(scid)==bcid}
         mapped_source_keys={(unique_name_map[k[0]],k[1],k[2],k[3]) for k in parsed["keys"] if k[0] in unique_name_map}
+        name_mapped_overlap=mapped_source_keys & base["keys"]
         name_mapped_new=mapped_source_keys-base["keys"]
         name_new_starts,name_new_chans=daily(name_mapped_new)
         exact_match_details=[{"id":cid,"source_names":parsed["channels"][cid][:5],
@@ -143,8 +153,10 @@ def run_one(source):
                     "exact_id_name_match_details":exact_match_details,
                     "unique_normalized_name_pairs":len(unique_name_map),
                     "unique_normalized_name_pair_details":[{"source_id":scid,"production_id":bcid,
+                        "matched_name":name_map_detail[scid]["matched_name"],
                         "source_names":parsed["channels"][scid][:5],"production_names":base["channels"][bcid][:5]}
                         for scid,bcid in sorted(unique_name_map.items())],
+                    "programme_keys_overlap_via_unique_name_mapping":len(name_mapped_overlap),
                     "programme_keys_new_via_unique_name_mapping":len(name_mapped_new),
                     "new_programme_keys_via_unique_name_mapping_by_day":name_new_starts,
                     "new_channels_via_unique_name_mapping_by_day":name_new_chans,
