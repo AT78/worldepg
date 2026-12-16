@@ -109,7 +109,37 @@ def main():
             raise ValueError(f"{code}: negative country coverage count")
         if any(int(value) > country_channels for value in channel_counts.values()):
             raise ValueError(f"{code}: daily channel coverage exceeds country channel count")
-    print(f"Validated {len(country_files)} country files, seven-day coverage report and compressed guide")
+        per_channel = country_report.get("per_channel_seven_day_coverage")
+        summary = country_report.get("channel_coverage_summary")
+        if not isinstance(per_channel, dict) or len(per_channel) != country_channels:
+            raise ValueError(f"{code}: per-channel seven-day coverage is missing or incomplete")
+        expected_categories = {"7/7", "4-6/7", "1-3/7", "0/7"}
+        if not isinstance(summary, dict) or set(summary) != expected_categories:
+            raise ValueError(f"{code}: per-channel coverage summary categories are invalid")
+        calculated = {category: 0 for category in expected_categories}
+        for channel_id, item in per_channel.items():
+            offsets = item.get("day_offsets")
+            if not isinstance(offsets, list) or offsets != sorted(set(offsets)) or any(not isinstance(day, int) or day < 0 or day > 6 for day in offsets):
+                raise ValueError(f"{code}: invalid day offsets for channel {channel_id}")
+            count = len(offsets)
+            expected = "7/7" if count == 7 else ("4-6/7" if count >= 4 else ("1-3/7" if count else "0/7"))
+            if item.get("days_covered") != count or item.get("coverage") != expected:
+                raise ValueError(f"{code}: inconsistent coverage for channel {channel_id}")
+            calculated[expected] += 1
+        if any(int(summary[key]) != calculated[key] for key in expected_categories):
+            raise ValueError(f"{code}: coverage summary does not match per-channel entries")
+    epgtalk = report.get("epgtalk_sources", [])
+    expected_epgtalk = {"US_guide.xml.gz", "US_local_guide.xml.gz", "UK_guide.xml.gz", "Latino_guide.xml.gz"}
+    if {row.get("feed") for row in epgtalk} != expected_epgtalk:
+        raise ValueError("status.json must report the four reviewed EPGTalk feeds only")
+    if any("Sports" in row.get("feed", "") for row in epgtalk):
+        raise ValueError("Sports sidecar must not be merged into production country feeds")
+    health = report.get("source_health", {})
+    for source_name in ("primary", "supplemental", "epgtalk"):
+        source_health = health.get(source_name)
+        if not isinstance(source_health, dict) or source_health.get("total") != source_health.get("ok", 0) + source_health.get("failed_or_invalid", source_health.get("failed", 0)):
+            raise ValueError(f"status.json source health is missing or inconsistent for {source_name}")
+    print(f"Validated {len(country_files)} country files, per-channel seven-day coverage, source health and compressed guide")
 
 
 if __name__ == "__main__":
