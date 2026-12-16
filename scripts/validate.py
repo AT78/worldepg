@@ -7,6 +7,7 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parent.parent
+CONFIG = json.loads((ROOT / "config" / "sources.json").read_text(encoding="utf-8"))
 
 
 def parse(path, compressed=False):
@@ -90,6 +91,26 @@ def main():
     coverage = report.get("country_coverage")
     if not isinstance(coverage, dict):
         raise ValueError("status.json is missing country_coverage")
+    country_codes = {str(code).upper() for code in CONFIG.get("iso_country_codes", [])}
+    suffix_overrides = {
+        str(suffix).strip().casefold(): str(country).strip().upper()
+        for suffix, country in CONFIG.get("country_suffix_overrides", {}).items()
+    }
+    if any(not suffix or country not in country_codes for suffix, country in suffix_overrides.items()):
+        raise ValueError("config country_suffix_overrides contains an invalid suffix or ISO country code")
+    attribution = report.get("country_attribution_audit", {})
+    if attribution.get("country_suffix_overrides") != suffix_overrides:
+        raise ValueError("status.json country suffix overrides do not match config")
+    override_country_counts = attribution.get("suffix_override_channels_by_country")
+    override_suffix_counts = attribution.get("suffix_override_channels_by_suffix")
+    if not isinstance(override_country_counts, dict) or not isinstance(override_suffix_counts, dict):
+        raise ValueError("status.json is missing country suffix override contribution counts")
+    if set(override_country_counts) - country_codes or set(override_suffix_counts) - set(suffix_overrides):
+        raise ValueError("status.json reports unknown country suffix override keys")
+    if any(not isinstance(v, int) or v < 0 for v in list(override_country_counts.values()) + list(override_suffix_counts.values())):
+        raise ValueError("status.json has invalid country suffix override contribution counts")
+    if sum(override_country_counts.values()) != sum(override_suffix_counts.values()):
+        raise ValueError("country and suffix override contribution totals do not match")
     expected_days = {str(day) for day in range(7)}
     for path in country_files:
         country_channels, country_programmes, country_channel_ids = parse(path)
@@ -139,6 +160,10 @@ def main():
         raise ValueError("unclassified coverage must include channel_count and per-channel coverage")
     if len(unclassified_per_channel) != unclassified_count:
         raise ValueError("unclassified per-channel coverage count is incomplete")
+    for channel_id in unclassified_per_channel:
+        suffix = channel_id.rsplit(".", 1)[-1].strip().casefold() if "." in channel_id else ""
+        if suffix in suffix_overrides:
+            raise ValueError(f"channel {channel_id} uses an approved country suffix but remains unclassified")
     unclassified_days = unclassified.get("programme_starts_by_day", {})
     unclassified_daily_channels = unclassified.get("channels_with_programmes_by_day", {})
     if set(unclassified_days) != expected_days or set(unclassified_daily_channels) != expected_days:
