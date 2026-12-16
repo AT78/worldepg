@@ -5,7 +5,7 @@ on:
     paths:
       - 'scripts/build.py'
       - 'scripts/validate.py'
-      - 'config/**'
+      - 'config/sources.json'
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
