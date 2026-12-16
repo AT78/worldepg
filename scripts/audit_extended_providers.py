@@ -115,8 +115,38 @@ def run_one(source):
             return starts,{k:len(v) for k,v in chans.items()}
         matched_starts,matched_chans=daily(source_keys)
         new_starts,new_chans=daily(new)
+        # Conservative name-only audit: unique normalized names on both sides.
+        # This is evidence for manual review, never automatic integration.
+        source_name_index={}; base_name_index={}
+        for cid,names in parsed["channels"].items():
+            for name in {norm(n) for n in names if norm(n)}:
+                source_name_index.setdefault(name,set()).add(cid)
+        for cid,names in base["channels"].items():
+            for name in {norm(n) for n in names if norm(n)}:
+                base_name_index.setdefault(name,set()).add(cid)
+        name_pairs=set()
+        for name in set(source_name_index) & set(base_name_index):
+            if len(source_name_index[name])==1 and len(base_name_index[name])==1:
+                name_pairs.add((next(iter(source_name_index[name])),next(iter(base_name_index[name]))))
+        map_candidates={}
+        for scid,bcid in name_pairs: map_candidates.setdefault(scid,set()).add(bcid)
+        unique_name_map={scid:next(iter(bcids)) for scid,bcids in map_candidates.items() if len(bcids)==1}
+        mapped_source_keys={(unique_name_map[k[0]],k[1],k[2],k[3]) for k in parsed["keys"] if k[0] in unique_name_map}
+        name_mapped_new=mapped_source_keys-base["keys"]
+        name_new_starts,name_new_chans=daily(name_mapped_new)
+        exact_match_details=[{"id":cid,"source_names":parsed["channels"][cid][:5],
+                              "production_names":base["channels"][cid][:5]}
+                             for cid in sorted(name_matches)]
         row.update({"production_baseline":"available","production_channels":len(base["channels"]),
                     "exact_channel_id_matches":len(exact),"exact_id_and_name_matches":len(name_matches),
+                    "exact_id_name_match_details":exact_match_details,
+                    "unique_normalized_name_pairs":len(unique_name_map),
+                    "unique_normalized_name_pair_details":[{"source_id":scid,"production_id":bcid,
+                        "source_names":parsed["channels"][scid][:5],"production_names":base["channels"][bcid][:5]}
+                        for scid,bcid in sorted(unique_name_map.items())],
+                    "programme_keys_new_via_unique_name_mapping":len(name_mapped_new),
+                    "new_programme_keys_via_unique_name_mapping_by_day":name_new_starts,
+                    "new_channels_via_unique_name_mapping_by_day":name_new_chans,
                     "exact_id_name_mismatches":len(exact)-len(name_matches),
                     "name_mismatch_examples":mismatches,
                     "source_unmatched_channel_count":len(set(parsed["channels"])-set(base["channels"])),
