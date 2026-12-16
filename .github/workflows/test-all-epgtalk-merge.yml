@@ -1,0 +1,33 @@
+name: Isolated all-nine EPGTalk merge test
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "scripts/test_all_epgtalk_country_merge.py"
+      - ".github/workflows/test-all-epgtalk-merge.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: all-epgtalk-merge-test
+  cancel-in-progress: false
+
+jobs:
+  merge-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run isolated all-nine candidate merge and validation
+        run: python scripts/test_all_epgtalk_country_merge.py
+      - name: Upload candidate country XML, sports sidecar and report
+        uses: actions/upload-artifact@v4
+        with:
+          name: all-epgtalk-merge-test
+          path: all-epgtalk-merge-test/
+          retention-days: 30
