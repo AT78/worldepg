@@ -3,7 +3,7 @@
 from __future__ import annotations
 import copy, gzip, json, re, urllib.request
 import xml.etree.ElementTree as ET
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
@@ -108,18 +108,21 @@ def main():
   ET.ElementTree(merged).write(out,encoding="utf-8",xml_declaration=True)
   checked=ET.parse(out).getroot()
   valid_ids={c.get("id") for c in checked.findall("channel")}
-  keys=[]; missing=0; invalid=0; starts={str(i):0 for i in range(7)}
+  keys=[]; missing=0; invalid=0; starts={str(i):0 for i in range(7)}; channel_days=defaultdict(set)
   for p in checked.findall("programme"):
    k=pkey(p)
    if not k: invalid+=1; continue
    d=day(k[1])
    if 0<=d<=6:
     if p.get("channel") not in valid_ids: missing+=1
-    keys.append(k); starts[str(d)]+=1
+    keys.append(k); starts[str(d)]+=1; channel_days[p.get("channel","")].add(d)
   country_row.update({"candidate_added_total":sum(f["unique_added_total"] for f in country_row["feeds"]),
     "candidate_programmes":len(checked.findall("programme")),"candidate_bytes":out.stat().st_size,
     "xml_reparse_valid":True,"invalid_programmes_total":invalid,"missing_channel_references":missing,
-    "duplicate_window_keys":len(keys)-len(set(keys)),"programme_starts_by_day":starts})
+    "duplicate_window_keys":len(keys)-len(set(keys)),"programme_starts_by_day":starts,
+    "channels_with_programmes_by_day":{str(i):sum(1 for ds in channel_days.values() if i in ds) for i in range(7)},
+    "channels_with_all_seven_days":sum(1 for ds in channel_days.values() if len(ds)==7),
+    "channels_with_any_window_programmes":len(channel_days)})
   report["country_results"][country]=country_row
   print(country, "candidate additions",country_row["candidate_added_total"],"starts",starts,flush=True)
  # The remaining two feeds are parsed and quality checked, but are not assigned to a country.
