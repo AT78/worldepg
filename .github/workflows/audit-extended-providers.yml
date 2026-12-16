@@ -1,0 +1,35 @@
+name: Audit extended EPG providers
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "scripts/audit_extended_providers.py"
+      - ".github/workflows/audit-extended-providers.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: extended-provider-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download, validate and compare candidate feeds
+        run: python scripts/audit_extended_providers.py
+      - name: Upload audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: extended-provider-audit
+          path: extended-provider-audit.json
+          retention-days: 30
