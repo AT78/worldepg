@@ -1,0 +1,33 @@
+name: Isolated extended-provider merge test
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "scripts/test_extended_provider_merge.py"
+      - ".github/workflows/test-extended-provider-merge.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: extended-provider-merge-test
+  cancel-in-progress: false
+
+jobs:
+  merge-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build isolated candidate country guides
+        run: python scripts/test_extended_provider_merge.py
+      - name: Upload isolated candidate guides and report
+        uses: actions/upload-artifact@v4
+        with:
+          name: extended-provider-merge-test
+          path: extended-provider-merge-test/
+          retention-days: 30
