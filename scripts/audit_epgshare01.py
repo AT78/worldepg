@@ -264,6 +264,23 @@ def audit_one(tag):
                                                 "production_names":baseline["channels"][cid][:4]})
                 source_keys={k for k in parsed["programme_keys"] if k[0] in name_matches}
                 baseline_keys={k for k in baseline["programme_keys"] if k[0] in name_matches}
+                new_keys = source_keys - baseline_keys
+                def matched_day_coverage(keys):
+                    starts = {str(day): 0 for day in range(7)}
+                    channels = {str(day): set() for day in range(7)}
+                    for key in keys:
+                        start = parse_ts(key[1])
+                        if start:
+                            day = (start.date() - NOW.date()).days
+                            if 0 <= day <= 6:
+                                starts[str(day)] += 1
+                                channels[str(day)].add(key[0])
+                    return {
+                        "programme_starts_by_day": starts,
+                        "channels_with_programmes_by_day": {day: len(ids) for day, ids in channels.items()}
+                    }
+                source_matched_coverage = matched_day_coverage(source_keys)
+                new_matched_coverage = matched_day_coverage(new_keys)
                 source_unmatched = sorted(set(parsed["channels"]) - set(baseline["channels"]))
                 production_unmatched = sorted(set(baseline["channels"]) - set(parsed["channels"]))
                 row.update({"production_baseline":"available","production_channel_count":len(baseline["channels"]),
@@ -279,8 +296,12 @@ def audit_one(tag):
                             "production_channels_unmatched_by_exact_id":len(production_unmatched),
                             "production_unmatched_channel_details":[{"id":cid,"display_names":baseline["channels"][cid][:5]} for cid in production_unmatched],
                             "programme_keys_overlap_on_exact_id_and_name":len(source_keys & baseline_keys),
-                            "epgshare_unique_programme_keys_on_exact_id_and_name":len(source_keys - baseline_keys),
+                            "epgshare_unique_programme_keys_on_exact_id_and_name":len(new_keys),
                             "production_unique_programme_keys_on_exact_id_and_name":len(baseline_keys - source_keys),
+                            "epgshare_matched_channels_programme_starts_by_day":source_matched_coverage["programme_starts_by_day"],
+                            "epgshare_matched_channels_with_programmes_by_day":source_matched_coverage["channels_with_programmes_by_day"],
+                            "epgshare_new_programme_keys_by_day":new_matched_coverage["programme_starts_by_day"],
+                            "epgshare_new_channels_with_programmes_by_day":new_matched_coverage["channels_with_programmes_by_day"],
                             "timeshift_named_channels_in_production":baseline["timeshift_named_channels"][:100],
                             "timeshift_programme_title_examples_in_production":baseline["timeshift_programme_title_examples"][:100]})
             except urllib.error.HTTPError as e:
