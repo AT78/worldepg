@@ -264,13 +264,20 @@ def audit_one(tag):
                                                 "production_names":baseline["channels"][cid][:4]})
                 source_keys={k for k in parsed["programme_keys"] if k[0] in name_matches}
                 baseline_keys={k for k in baseline["programme_keys"] if k[0] in name_matches}
+                source_unmatched = sorted(set(parsed["channels"]) - set(baseline["channels"]))
+                production_unmatched = sorted(set(baseline["channels"]) - set(parsed["channels"]))
                 row.update({"production_baseline":"available","production_channel_count":len(baseline["channels"]),
                             "exact_channel_id_matches":len(exact),
+                            "exact_channel_id_match_details":[{"id":cid,"epgshare_names":parsed["channels"][cid][:5],
+                                "production_names":baseline["channels"][cid][:5],
+                                "display_name_match":cid in name_matches} for cid in sorted(exact)],
                             "exact_channel_id_name_matches":len(name_matches),
                             "exact_channel_id_name_mismatches":len(exact)-len(name_matches),
                             "exact_channel_id_name_mismatch_examples":name_mismatches,
-                            "epgshare_channels_unmatched_by_exact_id":len(set(parsed["channels"])-set(baseline["channels"])),
-                            "production_channels_unmatched_by_exact_id":len(set(baseline["channels"])-set(parsed["channels"])),
+                            "epgshare_channels_unmatched_by_exact_id":len(source_unmatched),
+                            "epgshare_unmatched_channel_details":[{"id":cid,"display_names":parsed["channels"][cid][:5]} for cid in source_unmatched],
+                            "production_channels_unmatched_by_exact_id":len(production_unmatched),
+                            "production_unmatched_channel_details":[{"id":cid,"display_names":baseline["channels"][cid][:5]} for cid in production_unmatched],
                             "programme_keys_overlap_on_exact_id_and_name":len(source_keys & baseline_keys),
                             "epgshare_unique_programme_keys_on_exact_id_and_name":len(source_keys - baseline_keys),
                             "production_unique_programme_keys_on_exact_id_and_name":len(baseline_keys - source_keys),
