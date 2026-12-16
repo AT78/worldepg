@@ -333,10 +333,22 @@ def feed_parse_diagnostic(path: Path, exc: Exception) -> dict:
         diagnostic["parse_position"] = list(exc.position) if getattr(exc, "position", None) else None
     try:
         with gzip.open(path, "rb") as stream:
-            preview = stream.read(256)
+            raw_sample = stream.read(2 * 1024 * 1024)
+        preview = raw_sample[:256]
         diagnostic["decompressed_preview"] = preview.decode("utf-8", errors="replace").replace(chr(0), "?")
-        diagnostic["decompressed_preview_bytes"] = len(preview)
+        diagnostic["decompressed_preview_bytes"] = len(raw_sample)
         diagnostic["compressed_bytes"] = path.stat().st_size
+        position = getattr(exc, "position", None)
+        if position:
+            line_number, column = position
+            lines = raw_sample.splitlines()
+            if 0 < line_number <= len(lines):
+                line = lines[line_number - 1]
+                left = max(0, column - 80)
+                right = min(len(line), column + 80)
+                diagnostic["error_line_excerpt"] = line[left:right].decode("utf-8", errors="replace").replace(chr(0), "?")
+                diagnostic["error_line_number"] = line_number
+                diagnostic["error_column"] = column
     except Exception as preview_exc:
         diagnostic["preview_error"] = f"{type(preview_exc).__name__}: {preview_exc}"[:200]
     return diagnostic
