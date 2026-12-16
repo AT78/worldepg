@@ -135,15 +135,17 @@ def main():
  for filename in SPECIAL_FEEDS:
   src=root(fetch(f"{BASE}/{filename}"))
   chs={c.get("id") for c in src.findall("channel") if c.get("id")}
-  starts={str(i):0 for i in range(7)}; invalid=0; missing=0
+  starts={str(i):0 for i in range(7)}; invalid=0; missing=0; special_channel_days=defaultdict(set)
   for p in src.findall("programme"):
    k=pkey(p)
    if not k: invalid+=1; continue
    d=day(k[1])
-   if 0<=d<=6: starts[str(d)]+=1
+   if 0<=d<=6: starts[str(d)]+=1; special_channel_days[p.get("channel","")].add(d)
    if p.get("channel") not in chs: missing+=1
   row={"feed":filename,"channels":len(chs),"programmes":len(src.findall("programme")),
        "invalid_programmes":invalid,"missing_channel_references":missing,"starts_by_day":starts,
+       "channels_with_programmes_by_day":{str(i):sum(1 for ds in special_channel_days.values() if i in ds) for i in range(7)},
+       "channels_with_all_seven_days":sum(1 for ds in special_channel_days.values() if len(ds)==7),
        "merged_into_country_guides":False,
        "reason":"no safe country partition" if filename.startswith("FreeTV") else "team/event channel IDs require a separate sports lineup"}
   if filename.startswith("Sports"):
