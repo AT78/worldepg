@@ -24,7 +24,7 @@ def get(url, limit=250*1024*1024):
         return data, r.status, r.headers.get("Last-Modified"), r.geturl()
 
 def parse_ts(value):
-    m=re.match(r"^(\\d{14})(?:\\s*([+-])(\\d{2})(\\d{2}))?",value or "")
+    m=re.match(r"^(\d{14})(?:\s*([+-])(\d{2})(\d{2}))?",value or "")
     if not m: return None
     try:
         d=datetime.strptime(m.group(1),"%Y%m%d%H%M%S")
@@ -38,7 +38,7 @@ def norm(s):
     return re.sub(r"[^a-z0-9]+","",(s or "").casefold())
 
 def inspect(data):
-    stream=gzip.GzipFile(fileobj=io.BytesIO(data)) if data[:2]==b"\\x1f\\x8b" else io.BytesIO(data)
+    stream=gzip.GzipFile(fileobj=io.BytesIO(data)) if data[:2]==b"\x1f\x8b" else io.BytesIO(data)
     channels={}
     keys=set()
     day_starts={str(i):0 for i in range(7)}
@@ -83,7 +83,7 @@ def run_one(source):
         data,status,modified,final=get(source["url"])
         parsed=inspect(data)
         row.update({"result":"valid","http_status":status,"last_modified":modified,"final_url":final,
-                    "download_bytes":len(data),"compressed":data[:2]==b"\\x1f\\x8b",
+                    "download_bytes":len(data),"compressed":data[:2]==b"\x1f\x8b",
                     "channel_count":len(parsed["channels"]), "programme_count":parsed["programme_count"],
                     "invalid_times":parsed["invalid_times"],
                     "programme_starts_by_day":parsed["programme_starts_by_day"],
@@ -137,7 +137,7 @@ def run_one(source):
 def main():
     results=[run_one(s) for s in SOURCES]
     report={"generated_utc":NOW.isoformat(),"target_days":7,"method":"read-only live download; XMLTV/gzip validation; exact channel ID plus normalized display-name matching; unique programme-key comparison against latest production country assets","results":results}
-    OUT.write_text(json.dumps(report,indent=2)+"\\n",encoding="utf-8")
+    OUT.write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
     print(json.dumps({"generated_utc":report["generated_utc"],"valid":sum(r["result"]=="valid" for r in results),"failed":[r for r in results if r["result"]!="valid"]},indent=2))
 
 if __name__=="__main__": main()
