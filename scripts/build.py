@@ -87,6 +87,18 @@ def discover_feeds() -> list[dict]:
     return sorted(feeds, key=lambda item: item["id"])
 
 
+def upstream_revision() -> dict:
+    """Record the exact upstream commit used for a reproducible candidate build."""
+    api_repository = REPOSITORY.replace("https://github.com/", "https://api.github.com/repos/", 1).rstrip("/")
+    try:
+        payload = json.loads(request(f"{api_repository}/commits/main").decode("utf-8"))
+        commit = payload.get("sha")
+        committed_at = payload.get("commit", {}).get("committer", {}).get("date")
+        return {"commit": commit, "committed_at": committed_at}
+    except Exception as exc:
+        return {"commit": None, "error": f"{type(exc).__name__}: {exc}"[:300]}
+
+
 def download_feed(feed: dict) -> tuple[dict, Path | None, str | None]:
     path = WORK / feed["name"]
     try:
@@ -357,6 +369,7 @@ def feed_parse_diagnostic(path: Path, exc: Exception) -> dict:
 def main() -> None:
     WORK.mkdir(exist_ok=True)
     started = datetime.now(timezone.utc)
+    revision = upstream_revision()
     feeds = discover_feeds()
     if not feeds:
         raise RuntimeError("No epg<number>.xml.gz feeds were found in the upstream repository")
@@ -423,9 +436,15 @@ def main() -> None:
                             root.clear()
             channel_nodes.update(staged_channels)
             programme_nodes.update(staged_programmes)
+            channels_added = len(staged_channels)
+            programmes_added = len(staged_programmes)
             feed_status.append({
                 "feed": feed["name"], "epgenius_id": feed["id"], "download": "ok",
-                "channels_seen": feed_channels, "programmes_in_window_seen": feed_programmes,
+                "channels_seen": feed_channels, "channels_added": channels_added,
+                "duplicate_channels": max(0, feed_channels - channels_added),
+                "programmes_in_window_seen": feed_programmes,
+                "programmes_added": programmes_added,
+                "duplicate_programmes": max(0, feed_programmes - programmes_added),
                 "timeshift_placeholders_skipped": timeshift_placeholders_skipped,
                 "quality": "usable" if feed_programmes > 0 else ("no_channels" if feed_channels == 0 else "no_programmes_in_window"),
                 "download_bytes": path.stat().st_size,
@@ -588,6 +607,7 @@ def main() -> None:
         "build_completed_utc": datetime.now(timezone.utc).isoformat(),
         "target_days": DAYS,
         "upstream_repository": REPOSITORY,
+        "upstream_revision": revision,
         "upstream_feed_count": len(feeds),
         "feeds_downloaded_and_parsed": succeeded,
         "feeds_failed_or_invalid": len(feeds) - succeeded,
