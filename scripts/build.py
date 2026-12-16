@@ -26,6 +26,12 @@ DAYS = int(CONFIG.get("target_days", 7))
 MAX_WORKERS = int(CONFIG.get("download_workers", 4))
 WORK = ROOT / "_source_cache"
 COUNTRY_CODES = set(CONFIG.get("iso_country_codes", []))
+COUNTRY_SUFFIX_OVERRIDES = {
+    str(suffix).strip().casefold(): str(country).strip().upper()
+    for suffix, country in CONFIG.get("country_suffix_overrides", {}).items()
+}
+if any(not suffix or country not in COUNTRY_CODES for suffix, country in COUNTRY_SUFFIX_OVERRIDES.items()):
+    raise ValueError("country_suffix_overrides contains an invalid suffix or ISO country code")
 
 
 def request(url: str, timeout: int = 90) -> bytes:
@@ -143,13 +149,17 @@ def channel_country(channel: ET.Element) -> str | None:
         if value in COUNTRY_CODES:
             return value.lower()
     channel_id = (channel.get("id") or "").lower()
-    match = re.search(r"\.([a-z]{2})$", channel_id)
-    if match:
-        suffix = match.group(1)
-        if suffix == "uk":
-            return "gb"
-        if suffix.upper() in COUNTRY_CODES:
-            return suffix
+    suffix_match = re.search(r"\.([^.]+)$", channel_id)
+    if suffix_match:
+        suffix = suffix_match.group(1).strip().casefold()
+        override = COUNTRY_SUFFIX_OVERRIDES.get(suffix)
+        if override:
+            return override.lower()
+        if re.fullmatch(r"[a-z]{2}", suffix):
+            if suffix == "uk":
+                return "gb"
+            if suffix.upper() in COUNTRY_CODES:
+                return suffix
     return None
 
 
@@ -678,6 +688,24 @@ def main() -> None:
         if country:
             country_channels[country][channel_id] = channel
             channel_to_country[channel_id] = country
+    suffix_override_counts_by_country = defaultdict(int)
+    suffix_override_counts_by_suffix = defaultdict(int)
+    for channel_id, channel in channel_nodes.items():
+        has_valid_country_element = any(
+            (node.text or "").strip().upper() in COUNTRY_CODES
+            for node in channel.findall("country")
+        )
+        if has_valid_country_element:
+            continue
+        suffix_match = re.search(r"\.([^.]+)$", channel_id)
+        if not suffix_match:
+            continue
+        suffix = suffix_match.group(1).strip().casefold()
+        override_country = COUNTRY_SUFFIX_OVERRIDES.get(suffix)
+        if override_country and channel_to_country.get(channel_id) == override_country.lower():
+            suffix_override_counts_by_country[override_country] += 1
+            suffix_override_counts_by_suffix[suffix] += 1
+
     country_programmes: dict[str, list] = defaultdict(list)
     for programme in programme_nodes.values():
         country = channel_to_country.get(programme.get("channel", ""))
@@ -726,7 +754,7 @@ def main() -> None:
         "countries_with_feeds": sorted(country_channels),
         "iso_country_codes_configured": len(COUNTRY_CODES),
         "iso_country_codes_without_feeds": sorted(COUNTRY_CODES - {code.upper() for code in country_channels}),
-        "country_method": "XMLTV country element, then ISO-3166-1 alpha-2 channel-ID suffix; .uk normalised to GB",
+        "country_method": "Valid XMLTV country element, then exact configured country_suffix_overrides, then ISO-3166-1 alpha-2 channel-ID suffix; .uk normalised to GB",
         "country_coverage": {},
         "coverage_note": "Seven-day target window. Actual schedule depth is measured per country and may be shorter. Supplemental feeds are short-range only and never extend or invent schedules. epgN is an EPGenius list identifier, not a country code.",
         "source_coverage_metric_method": "Marginal channel-day gains are attributed in feed integration order. A feed receives credit only when it adds a new programme record that introduces a previously uncovered channel-day; seven-day completions are counted when a channel first reaches all seven days.",
@@ -750,8 +778,8 @@ def main() -> None:
         unclassified_channels, unclassified_programmes, now
     )
     report["unclassified_coverage"]["note"] = (
-        "Country attribution was unavailable or ambiguous. These channels remain "
-        "in the worldwide guide and are reported separately; no country was guessed."
+        "These channels have no valid XMLTV country element, standard two-letter ID suffix, "
+        "or exact suffix in the explicit country_suffix_overrides allowlist; no country was guessed."
     )
     raw_country_values = defaultdict(int)
     unclassified_id_suffixes = defaultdict(int)
@@ -770,9 +798,12 @@ def main() -> None:
             unclassified_id_suffixes[suffix_match.group(1)] += 1
     report["country_attribution_audit"] = {
         "unclassified_channels_with_country_elements": unclassified_channels_with_country_elements,
+        "country_suffix_overrides": COUNTRY_SUFFIX_OVERRIDES,
+        "suffix_override_channels_by_country": dict(sorted(suffix_override_counts_by_country.items())),
+        "suffix_override_channels_by_suffix": dict(sorted(suffix_override_counts_by_suffix.items())),
         "raw_country_element_values": dict(sorted(raw_country_values.items(), key=lambda item: (-item[1], item[0]))[:100]),
         "channel_id_suffixes": dict(sorted(unclassified_id_suffixes.items(), key=lambda item: (-item[1], item[0]))[:100]),
-        "note": "Raw metadata and suffixes are reported as evidence only; they are not automatically converted into country assignments."
+        "note": "Only exact suffixes listed in country_suffix_overrides are assigned; all other suffixes remain evidence only."
     }
     report["country_attributed_channels"] = sum(len(channels) for channels in country_channels.values())
     report["unclassified_channels"] = len(unclassified_channels)
