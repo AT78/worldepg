@@ -1,7 +1,13 @@
 name: Test EPGTalk reviewed allowlist and sports sidecar
 
 on:
+  workflow_dispatch:
   pull_request:
+    paths:
+      - "scripts/test_epgtalk_allowlisted_merge.py"
+      - "config/epgtalk_mapping_allowlist.json"
+      - ".github/workflows/test-epgtalk-allowlist.yml"
+  push:
     paths:
       - "scripts/test_epgtalk_allowlisted_merge.py"
       - "config/epgtalk_mapping_allowlist.json"

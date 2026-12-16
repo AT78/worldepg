@@ -66,7 +66,9 @@ def main():
         for p in base.findall("programme"):
             k=key(p)
             if k and 0<=day(k[1])<=6: seen.add(k)
-        states[country]={"channels":chans,"seen":seen,"baseline_days":channel_days(base),"feeds":[],"added":0}
+        baseline_invalid=sum(1 for p in base.findall("programme") if not key(p))
+        states[country]={"channels":chans,"seen":seen,"baseline_days":channel_days(base),
+                         "baseline_invalid":baseline_invalid,"feeds":[],"added":0}
     for feed,country in FEED_FILES.items():
         entries=[x for x in cfg["approved"] if x["feed"]==feed]
         src=xml(get(f"{BASE}/{feed}"))
@@ -110,16 +112,27 @@ def main():
                 starts[str(d)]+=1; keys.append(k); days[p.get("channel","")].add(d)
                 if p.get("channel") not in ids: missing+=1
         base_days=states[country]["baseline_days"]
+        duplicate_keys=len(keys)-len(set(keys))
+        per_channel=[]
+        for cid in sorted(ids):
+            covered=sorted(days.get(cid,set()))
+            n=len(covered)
+            per_channel.append({"channel_id":cid,"covered_day_offsets":covered,"days_covered":n,
+              "coverage":"7/7" if n==7 else ("4-6/7" if n>=4 else ("1-3/7" if n>=1 else "0/7")),
+              "baseline_days_covered":len(base_days.get(cid,set()))})
         report["countries"][country]={"production_channels":len(ids),"candidate_programmes":len(checked.findall("programme")),
           "candidate_bytes":out.stat().st_size,"candidate_added_total":states[country]["added"],
-          "feeds":states[country]["feeds"],"xml_reparse_valid":True,"invalid_programmes":invalid,
-          "missing_channel_references":missing,"duplicate_window_keys":len(keys)-len(set(keys)),
+          "feeds":states[country]["feeds"],"xml_reparse_valid":True,"baseline_invalid_programmes":states[country]["baseline_invalid"],
+          "invalid_programmes":invalid,"new_invalid_programmes":invalid-states[country]["baseline_invalid"],
+          "missing_channel_references":missing,"duplicate_window_keys":duplicate_keys,"per_channel_coverage":per_channel,
           "programme_starts_by_day":starts,
           "channels_with_programmes_by_day":{str(i):sum(i in ds for ds in days.values()) for i in range(7)},
           "baseline_channels_with_all_seven_days":sum(len(ds)==7 for ds in base_days.values()),
           "candidate_channels_with_all_seven_days":sum(len(ds)==7 for ds in days.values()),
           "new_all_seven_day_channels":sum(len(ds)==7 and len(base_days.get(cid,set()))<7 for cid,ds in days.items()),
           "channels_with_any_window_programmes":len(days)}
+        if invalid != states[country]["baseline_invalid"] or missing or duplicate_keys:
+            raise ValueError(f"{country} candidate validation failed: baseline_invalid={states[country]['baseline_invalid']} candidate_invalid={invalid} missing_refs={missing} duplicate_keys={duplicate_keys}")
     # Sports remains a sidecar. Build an M3U metadata fixture and test exact tvg-id joins.
     sports=xml(get(f"{BASE}/Sports_guide.xml.gz"))
     sport_ch={c.get("id"):c for c in sports.findall("channel") if c.get("id")}
@@ -140,8 +153,14 @@ def main():
     ET.ElementTree(sports).write(OUT/"sports-sidecar.xml",encoding="utf-8",xml_declaration=True)
     reparsed=ET.parse(OUT/"sports-sidecar.xml").getroot()
     matched=set(ids)&set(sport_ch)
+    sports_per_channel=[]
+    for cid in sorted(sport_ch):
+        covered=sorted(cdays.get(cid,set()))
+        sports_per_channel.append({"channel_id":cid,"covered_day_offsets":covered,"days_covered":len(covered),
+          "coverage":"7/7" if len(covered)==7 else ("4-6/7" if len(covered)>=4 else ("1-3/7" if covered else "0/7"))})
     report["sports_sidecar"]={"channels":len(sport_ch),"programmes":len(sports.findall("programme")),
       "programme_starts_by_day":starts,"channels_with_all_seven_days":sum(len(x)==7 for x in cdays.values()),
+      "per_channel_coverage":sports_per_channel,
       "invalid_programmes":invalid,"missing_channel_references":missing,"xml_reparse_valid":reparsed.tag=="tv",
       "m3u_fixture_entries":len(ids),"m3u_fixture_exact_tvg_id_matches":len(matched),
       "m3u_fixture_unmatched_ids":len(set(ids)-matched),"m3u_fixture_duplicate_ids":len(ids)-len(set(ids)),
@@ -152,5 +171,3 @@ def main():
     print(json.dumps({"country_results":report["countries"],"sports_sidecar":report["sports_sidecar"]},indent=2),flush=True)
 
 if __name__=="__main__": main()
-
-# Trigger the pull-request validation after the workflow was installed on the base branch.
