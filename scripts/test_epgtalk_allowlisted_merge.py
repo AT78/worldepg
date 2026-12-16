@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Isolated EPGTalk test: explicit allowlist only; no production writes."""
+"""Isolated EPGTalk test: explicit allowlist only; no production writes.\n\nReviewed allowlist branch is synchronised with main before PR validation.\n"""
 import copy, gzip, json, re, urllib.request
 import xml.etree.ElementTree as ET
 from collections import defaultdict
