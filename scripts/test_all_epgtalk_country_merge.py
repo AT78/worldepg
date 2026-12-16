@@ -64,10 +64,13 @@ def main():
    names=[(n.text or "").strip() for n in ch.findall("display-name")]
    primary=norm(names[0]) if names else ""
    if len(primary)>=4 and not primary.isdigit(): name_index.setdefault(primary,[]).append(cid)
-  seen=set()
+  seen=set(); baseline_channel_days=defaultdict(set)
   for p in base.findall("programme"):
    k=pkey(p)
-   if k: seen.add(k)
+   if k:
+    seen.add(k)
+    d=day(k[1])
+    if 0<=d<=6: baseline_channel_days[p.get("channel","")].add(d)
   merged=copy.deepcopy(base)
   country_row={"production_channels":len(channels),"production_programmes":len(base.findall("programme")),"feeds":[]}
   for filename in files:
@@ -122,6 +125,8 @@ def main():
     "duplicate_window_keys":len(keys)-len(set(keys)),"programme_starts_by_day":starts,
     "channels_with_programmes_by_day":{str(i):sum(1 for ds in channel_days.values() if i in ds) for i in range(7)},
     "channels_with_all_seven_days":sum(1 for ds in channel_days.values() if len(ds)==7),
+    "baseline_channels_with_all_seven_days":sum(1 for ds in baseline_channel_days.values() if len(ds)==7),
+    "new_all_seven_day_channels":sum(1 for cid,ds in channel_days.items() if len(ds)==7 and len(baseline_channel_days.get(cid,set()))<7),
     "channels_with_any_window_programmes":len(channel_days)})
   report["country_results"][country]=country_row
   print(country, "candidate additions",country_row["candidate_added_total"],"starts",starts,flush=True)
