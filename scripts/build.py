@@ -554,7 +554,7 @@ def main() -> None:
         all_days_channels = set.intersection(*day_sets) if day_sets else set()
         per_channel = {}
         for channel_id in sorted(country_channels[country]):
-            offsets = sorted(day for day, ids in daily_channels.items() if channel_id in ids)
+            offsets = sorted(int(day) for day, ids in daily_channels.items() if channel_id in ids)
             count = len(offsets)
             per_channel[channel_id] = {
                 "day_offsets": offsets,
