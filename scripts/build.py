@@ -391,7 +391,7 @@ def main() -> None:
                     elif element.tag == "programme":
                         channel_id = element.get("channel", "")
                         title = (element.findtext("title") or "").strip()
-                        if channel_id.casefold() == "newvision.uk" and re.fullmatch(r"TimeShift\\s+\\d+", title, re.IGNORECASE):
+                        if channel_id.casefold() == "newvision.uk" and re.fullmatch(r"TimeShift\s+\d+", title, re.IGNORECASE):
                             timeshift_placeholders_skipped += 1
                             element.clear()
                             if root is not None:
