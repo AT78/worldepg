@@ -1,0 +1,33 @@
+name: Test EPGTalk reviewed allowlist and sports sidecar
+
+on:
+  pull_request:
+    paths:
+      - "scripts/test_epgtalk_allowlisted_merge.py"
+      - "config/epgtalk_mapping_allowlist.json"
+      - ".github/workflows/test-epgtalk-allowlist.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: epgtalk-reviewed-allowlist
+  cancel-in-progress: false
+
+jobs:
+  isolated-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run allowlisted merge and sports M3U compatibility checks
+        run: python scripts/test_epgtalk_allowlisted_merge.py
+      - name: Upload candidate XML and report
+        uses: actions/upload-artifact@v4
+        with:
+          name: epgtalk-reviewed-allowlist-test
+          path: epgtalk-allowlisted-merge-test/
+          retention-days: 30
