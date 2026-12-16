@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Read-only audit of longer-range XMLTV candidate providers."""\n# Audit-only workflow; production feeds are never modified here.
+"""Read-only audit of longer-range XMLTV candidate providers."""
+# Audit-only workflow; production feeds are never modified here.
 from __future__ import annotations
 import gzip, io, json, re, time, urllib.request, urllib.error
 import xml.etree.ElementTree as ET
