@@ -61,7 +61,7 @@ def parse(path, compressed=False):
     if programme_count and not channels:
         raise ValueError(f"{path}: programmes without channels")
 
-    return channel_count, programme_count
+    return channel_count, programme_count, channels
 
 
 def main():
@@ -69,13 +69,13 @@ def main():
         path = ROOT / name
         if not path.exists():
             raise FileNotFoundError(path)
-        channel_count, programme_count = parse(path)
+        channel_count, programme_count, _ = parse(path)
         print(f"{name}: {channel_count} channels, {programme_count} programmes")
 
     compressed_path = ROOT / "guide.xml.gz"
     if not compressed_path.exists():
         raise FileNotFoundError(compressed_path)
-    channel_count, programme_count = parse(compressed_path, compressed=True)
+    channel_count, programme_count, worldwide_channel_ids = parse(compressed_path, compressed=True)
     print(
         f"guide.xml.gz: {channel_count} channels, "
         f"{programme_count} programmes (stream-validated)"
@@ -92,7 +92,7 @@ def main():
         raise ValueError("status.json is missing country_coverage")
     expected_days = {str(day) for day in range(7)}
     for path in country_files:
-        country_channels, country_programmes = parse(path)
+        country_channels, country_programmes, country_channel_ids = parse(path)
         code = path.stem.upper()
         country_report = coverage.get(code)
         if not country_report:
@@ -105,6 +105,8 @@ def main():
             raise ValueError(f"{code}: country coverage must report all seven target days")
         if country_report.get("country_channels") != country_channels:
             raise ValueError(f"{code}: country channel count in status.json does not match XML")
+        if set(country_report.get("per_channel_seven_day_coverage", {})) != country_channel_ids:
+            raise ValueError(f"{code}: per-channel coverage IDs do not exactly match country XML")
         if any(int(value) < 0 for value in day_counts.values()) or any(int(value) < 0 for value in channel_counts.values()):
             raise ValueError(f"{code}: negative country coverage count")
         if any(int(value) > country_channels for value in channel_counts.values()):
@@ -128,6 +130,62 @@ def main():
             calculated[expected] += 1
         if any(int(summary[key]) != calculated[key] for key in expected_categories):
             raise ValueError(f"{code}: coverage summary does not match per-channel entries")
+    unclassified = report.get("unclassified_coverage")
+    if not isinstance(unclassified, dict):
+        raise ValueError("status.json is missing unclassified_coverage")
+    unclassified_count = unclassified.get("channel_count")
+    unclassified_per_channel = unclassified.get("per_channel_seven_day_coverage")
+    if not isinstance(unclassified_count, int) or not isinstance(unclassified_per_channel, dict):
+        raise ValueError("unclassified coverage must include channel_count and per-channel coverage")
+    if len(unclassified_per_channel) != unclassified_count:
+        raise ValueError("unclassified per-channel coverage count is incomplete")
+    if set(unclassified_per_channel) & set().union(*[
+        set(item.get("per_channel_seven_day_coverage", {}))
+        for item in coverage.values()
+    ]):
+        raise ValueError("a channel is counted as both country-attributed and unclassified")
+    expected_categories = {"7/7", "4-6/7", "1-3/7", "0/7"}
+    summary = unclassified.get("channel_coverage_summary")
+    if not isinstance(summary, dict) or set(summary) != expected_categories:
+        raise ValueError("unclassified channel coverage summary categories are invalid")
+    calculated = {category: 0 for category in expected_categories}
+    for channel_id, item in unclassified_per_channel.items():
+        offsets = item.get("day_offsets")
+        if not isinstance(offsets, list) or offsets != sorted(set(offsets)) or any(
+            not isinstance(day, int) or day < 0 or day > 6 for day in offsets
+        ):
+            raise ValueError(f"unclassified: invalid day offsets for channel {channel_id}")
+        count = len(offsets)
+        expected = "7/7" if count == 7 else ("4-6/7" if count >= 4 else ("1-3/7" if count else "0/7"))
+        if item.get("days_covered") != count or item.get("coverage") != expected:
+            raise ValueError(f"unclassified: inconsistent coverage for channel {channel_id}")
+        calculated[expected] += 1
+    if any(int(summary[key]) != calculated[key] for key in expected_categories):
+        raise ValueError("unclassified coverage summary does not match per-channel entries")
+
+    country_ids = set().union(*[
+        set(item.get("per_channel_seven_day_coverage", {}))
+        for item in coverage.values()
+    ]) if coverage else set()
+    accounted_ids = country_ids | set(unclassified_per_channel)
+    accounting = report.get("channel_accounting", {})
+    if accounting.get("worldwide_channels") != channel_count:
+        raise ValueError("status.json worldwide channel count does not match guide.xml.gz")
+    if accounting.get("country_attributed_channels") != len(country_ids):
+        raise ValueError("status.json country-attributed channel count is inconsistent")
+    if accounting.get("unclassified_channels") != unclassified_count:
+        raise ValueError("status.json unclassified channel count is inconsistent")
+    if accounting.get("accounted_for") != channel_count or len(accounted_ids) != channel_count:
+        raise ValueError("not all worldwide channels are accounted for exactly once")
+    if accounted_ids != worldwide_channel_ids:
+        missing = worldwide_channel_ids - accounted_ids
+        extra = accounted_ids - worldwide_channel_ids
+        raise ValueError(
+            f"channel accounting IDs differ from worldwide guide (missing={len(missing)}, extra={len(extra)})"
+        )
+    if set(coverage) != {path.stem.upper() for path in country_files}:
+        raise ValueError("country coverage keys do not exactly match country XML files")
+
     epgtalk = report.get("epgtalk_sources", [])
     expected_epgtalk = {"US_guide.xml.gz", "US_local_guide.xml.gz", "UK_guide.xml.gz", "Latino_guide.xml.gz"}
     if {row.get("feed") for row in epgtalk} != expected_epgtalk:
