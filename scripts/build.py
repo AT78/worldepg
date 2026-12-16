@@ -315,6 +315,7 @@ def coverage_metrics(channels: dict, programmes: list[ET.Element], now: datetime
         "channels_with_programmes_by_day": {day: len(ids) for day, ids in daily_channels.items()},
         "channels_with_programmes_on_all_target_days": len(all_days_channels),
         "channel_count": len(channels),
+        "country_channels": len(channels),
         "per_channel_seven_day_coverage": per_channel,
         "channel_coverage_summary": {
             "7/7": sum(1 for item in per_channel.values() if item["coverage"] == "7/7"),
