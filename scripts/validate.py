@@ -139,6 +139,14 @@ def main():
         raise ValueError("unclassified coverage must include channel_count and per-channel coverage")
     if len(unclassified_per_channel) != unclassified_count:
         raise ValueError("unclassified per-channel coverage count is incomplete")
+    unclassified_days = unclassified.get("programme_starts_by_day", {})
+    unclassified_daily_channels = unclassified.get("channels_with_programmes_by_day", {})
+    if set(unclassified_days) != expected_days or set(unclassified_daily_channels) != expected_days:
+        raise ValueError("unclassified coverage must report all seven target days")
+    if any(int(value) < 0 for value in unclassified_days.values()):
+        raise ValueError("unclassified coverage has negative daily programme counts")
+    if any(int(value) < 0 or int(value) > unclassified_count for value in unclassified_daily_channels.values()):
+        raise ValueError("unclassified daily channel coverage is outside valid bounds")
     if set(unclassified_per_channel) & set().union(*[
         set(item.get("per_channel_seven_day_coverage", {}))
         for item in coverage.values()
