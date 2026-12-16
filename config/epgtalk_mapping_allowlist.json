@@ -1,0 +1,582 @@
+{
+  "schema_version": 1,
+  "audit_run_id": 49788135118,
+  "target_days": 7,
+  "review_status": "conservative_phase_1_allowlist",
+  "policy": "Only these explicit source-channel-ID to production-channel-ID pairs are permitted. Each match is revalidated against a shared normalized full display name at runtime. No dynamic fuzzy or name-only mapping is allowed. All other candidate mappings are rejected by default.",
+  "approved": [
+    {
+      "feed": "US_guide.xml.gz",
+      "country": "US",
+      "source_channel_id": "I1115.97163.gracenote.com",
+      "production_channel_id": "newsmax.us",
+      "matched_display_name": "Newsmax"
+    },
+    {
+      "feed": "US_guide.xml.gz",
+      "country": "US",
+      "source_channel_id": "I13.7.113774.gracenote.com",
+      "production_channel_id": "weathernation.us",
+      "matched_display_name": "WeatherNation"
+    },
+    {
+      "feed": "US_guide.xml.gz",
+      "country": "US",
+      "source_channel_id": "I1702.46275.gracenote.com",
+      "production_channel_id": "yesnetwork.us",
+      "matched_display_name": "Yes Network"
+    },
+    {
+      "feed": "US_guide.xml.gz",
+      "country": "US",
+      "source_channel_id": "I207.16485.schedulesdirect.org",
+      "production_channel_id": "espnews.us",
+      "matched_display_name": "ESPNEWS"
+    },
+    {
+      "feed": "US_guide.xml.gz",
+      "country": "US",
+      "source_channel_id": "I211.65025.schedulesdirect.org",
+      "production_channel_id": "nflredzone.us",
+      "matched_display_name": "NFL Redzone"
+    },
+    {
+      "feed": "US_guide.xml.gz",
+      "country": "US",
+      "source_channel_id": "I212.34710.schedulesdirect.org",
+      "production_channel_id": "nflnetwork.us",
+      "matched_display_name": "NFL Network"
+    },
+    {
+      "feed": "US_guide.xml.gz",
+      "country": "US",
+      "source_channel_id": "I213.62079.schedulesdirect.org",
+      "production_channel_id": "mlbnetwork.us",
+      "matched_display_name": "MLB Network"
+    },
+    {
+      "feed": "US_guide.xml.gz",
+      "country": "US",
+      "source_channel_id": "I216.32281.schedulesdirect.org",
+      "production_channel_id": "nbatv.us",
+      "matched_display_name": "NBA TV"
+    },
+    {
+      "feed": "US_guide.xml.gz",
+      "country": "US",
+      "source_channel_id": "I217.33395.schedulesdirect.org",
+      "production_channel_id": "tennischannel.us",
+      "matched_display_name": "Tennis Channel"
+    },
+    {
+      "feed": "US_guide.xml.gz",
+      "country": "US",
+      "source_channel_id": "I221.16365.schedulesdirect.org",
+      "production_channel_id": "cbssportsnetwork.us",
+      "matched_display_name": "CBS Sports Network"
+    },
+    {
+      "feed": "US_guide.xml.gz",
+      "country": "US",
+      "source_channel_id": "I231.12574.schedulesdirect.org",
+      "production_channel_id": "foodnetwork.us",
+      "matched_display_name": "Food Network"
+    },
+    {
+      "feed": "US_guide.xml.gz",
+      "country": "US",
+      "source_channel_id": "I232.30156.schedulesdirect.org",
+      "production_channel_id": "cookingchannel.us",
+      "matched_display_name": "Cooking Channel"
+    },
+    {
+      "feed": "US_guide.xml.gz",
+      "country": "US",
+      "source_channel_id": "I233.14909.schedulesdirect.org",
+      "production_channel_id": "gameshownetwork.us",
+      "matched_display_name": "Game Show Network"
+    },
+    {
+      "feed": "US_guide.xml.gz",
+      "country": "US",
+      "source_channel_id": "I237.10057.schedulesdirect.org",
+      "production_channel_id": "bravo.us",
+      "matched_display_name": "Bravo"
+    },
+    {
+      "feed": "US_guide.xml.gz",
+      "country": "US",
+      "source_channel_id": "I242.11207.schedulesdirect.org",
+      "production_channel_id": "usanetwork.us",
+      "matched_display_name": "USA Network"
+    },
+    {
+      "feed": "US_guide.xml.gz",
+      "country": "US",
+      "source_channel_id": "I244.11097.schedulesdirect.org",
+      "production_channel_id": "syfy.us",
+      "matched_display_name": "Syfy"
+    },
+    {
+      "feed": "US_guide.xml.gz",
+      "country": "US",
+      "source_channel_id": "I249.10149.schedulesdirect.org",
+      "production_channel_id": "comedycentral.us",
+      "matched_display_name": "Comedy Central"
+    },
+    {
+      "feed": "US_guide.xml.gz",
+      "country": "US",
+      "source_channel_id": "I264.18332.schedulesdirect.org",
+      "production_channel_id": "bbcamerica.us",
+      "matched_display_name": "BBC America"
+    },
+    {
+      "feed": "US_guide.xml.gz",
+      "country": "US",
+      "source_channel_id": "I269.14771.schedulesdirect.org",
+      "production_channel_id": "history.us",
+      "matched_display_name": "History"
+    },
+    {
+      "feed": "US_guide.xml.gz",
+      "country": "US",
+      "source_channel_id": "I271.18822.schedulesdirect.org",
+      "production_channel_id": "vice.us",
+      "matched_display_name": "Vice"
+    },
+    {
+      "feed": "US_guide.xml.gz",
+      "country": "US",
+      "source_channel_id": "I290.10171.schedulesdirect.org",
+      "production_channel_id": "disneychannel.us",
+      "matched_display_name": "Disney Channel"
+    },
+    {
+      "feed": "US_guide.xml.gz",
+      "country": "US",
+      "source_channel_id": "I299.11006.schedulesdirect.org",
+      "production_channel_id": "nickelodeon.us",
+      "matched_display_name": "Nickelodeon"
+    },
+    {
+      "feed": "US_guide.xml.gz",
+      "country": "US",
+      "source_channel_id": "I312.11221.schedulesdirect.org",
+      "production_channel_id": "hallmarkchannel.us",
+      "matched_display_name": "Hallmark Channel"
+    },
+    {
+      "feed": "US_guide.xml.gz",
+      "country": "US",
+      "source_channel_id": "I360.16374.schedulesdirect.org",
+      "production_channel_id": "foxnewschannel.us",
+      "matched_display_name": "Fox News Channel"
+    },
+    {
+      "feed": "US_guide.xml.gz",
+      "country": "US",
+      "source_channel_id": "I276.24959.schedulesdirect.org",
+      "production_channel_id": "nationalgeographic.us",
+      "matched_display_name": "National Geographic"
+    },
+    {
+      "feed": "US_guide.xml.gz",
+      "country": "US",
+      "source_channel_id": "I278.11150.schedulesdirect.org",
+      "production_channel_id": "discoverychannel.us",
+      "matched_display_name": "Discovery Channel"
+    },
+    {
+      "feed": "UK_guide.xml.gz",
+      "country": "GB",
+      "source_channel_id": "I100.121063.schedulesdirect.org",
+      "production_channel_id": "baywatch.uk",
+      "matched_display_name": "Baywatch"
+    },
+    {
+      "feed": "UK_guide.xml.gz",
+      "country": "GB",
+      "source_channel_id": "I1000.115047.schedulesdirect.org",
+      "production_channel_id": "nosey.uk",
+      "matched_display_name": "Nosey"
+    },
+    {
+      "feed": "UK_guide.xml.gz",
+      "country": "GB",
+      "source_channel_id": "I1000.49609.schedulesdirect.org",
+      "production_channel_id": "skysportsmainevent.uk",
+      "matched_display_name": "Sky Sports Main Event"
+    },
+    {
+      "feed": "UK_guide.xml.gz",
+      "country": "GB",
+      "source_channel_id": "I1001.48021.schedulesdirect.org",
+      "production_channel_id": "skymix.uk",
+      "matched_display_name": "Sky Mix"
+    },
+    {
+      "feed": "UK_guide.xml.gz",
+      "country": "GB",
+      "source_channel_id": "I1004.46306.schedulesdirect.org",
+      "production_channel_id": "greataction.uk",
+      "matched_display_name": "Great! Action"
+    },
+    {
+      "feed": "UK_guide.xml.gz",
+      "country": "GB",
+      "source_channel_id": "I1006.122534.schedulesdirect.org",
+      "production_channel_id": "wildearth.uk",
+      "matched_display_name": "WildEarth"
+    },
+    {
+      "feed": "UK_guide.xml.gz",
+      "country": "GB",
+      "source_channel_id": "I1007.181553.schedulesdirect.org",
+      "production_channel_id": "premiersportsrugby.uk",
+      "matched_display_name": "Premier Sports Rugby"
+    },
+    {
+      "feed": "UK_guide.xml.gz",
+      "country": "GB",
+      "source_channel_id": "I1010.117464.schedulesdirect.org",
+      "production_channel_id": "u&drama.uk",
+      "matched_display_name": "U&Drama"
+    },
+    {
+      "feed": "UK_guide.xml.gz",
+      "country": "GB",
+      "source_channel_id": "I1014.24305.schedulesdirect.org",
+      "production_channel_id": "u&dave.uk",
+      "matched_display_name": "U&Dave"
+    },
+    {
+      "feed": "UK_guide.xml.gz",
+      "country": "GB",
+      "source_channel_id": "I1017.75804.schedulesdirect.org",
+      "production_channel_id": "4seven.uk",
+      "matched_display_name": "4Seven"
+    },
+    {
+      "feed": "UK_guide.xml.gz",
+      "country": "GB",
+      "source_channel_id": "I1019.119993.schedulesdirect.org",
+      "production_channel_id": "gbnews.uk",
+      "matched_display_name": "GB News"
+    },
+    {
+      "feed": "UK_guide.xml.gz",
+      "country": "GB",
+      "source_channel_id": "I1022.45005.schedulesdirect.org",
+      "production_channel_id": "skycrime.uk",
+      "matched_display_name": "Sky Crime"
+    },
+    {
+      "feed": "UK_guide.xml.gz",
+      "country": "GB",
+      "source_channel_id": "I1028.21558.schedulesdirect.org",
+      "production_channel_id": "skyhistory.uk",
+      "matched_display_name": "Sky History"
+    },
+    {
+      "feed": "UK_guide.xml.gz",
+      "country": "GB",
+      "source_channel_id": "I1034.21258.schedulesdirect.org",
+      "production_channel_id": "u&alibi.uk",
+      "matched_display_name": "U&alibi"
+    },
+    {
+      "feed": "UK_guide.xml.gz",
+      "country": "GB",
+      "source_channel_id": "I1036.129889.schedulesdirect.org",
+      "production_channel_id": "skykids.uk",
+      "matched_display_name": "Sky Kids"
+    },
+    {
+      "feed": "UK_guide.xml.gz",
+      "country": "GB",
+      "source_channel_id": "I1036.29325.schedulesdirect.org",
+      "production_channel_id": "cbeebies.uk",
+      "matched_display_name": "CBeebies"
+    },
+    {
+      "feed": "UK_guide.xml.gz",
+      "country": "GB",
+      "source_channel_id": "I104.60940.schedulesdirect.org",
+      "production_channel_id": "bbcalba.uk",
+      "matched_display_name": "BBC Alba"
+    },
+    {
+      "feed": "UK_guide.xml.gz",
+      "country": "GB",
+      "source_channel_id": "I1041.29324.schedulesdirect.org",
+      "production_channel_id": "cbbc.uk",
+      "matched_display_name": "CBBC"
+    },
+    {
+      "feed": "UK_guide.xml.gz",
+      "country": "GB",
+      "source_channel_id": "I1041.24441.schedulesdirect.org",
+      "production_channel_id": "talksport.uk",
+      "matched_display_name": "Talk Sport"
+    },
+    {
+      "feed": "UK_guide.xml.gz",
+      "country": "GB",
+      "source_channel_id": "I1049.16234.schedulesdirect.org",
+      "production_channel_id": "skynews.uk",
+      "matched_display_name": "Sky News"
+    },
+    {
+      "feed": "UK_guide.xml.gz",
+      "country": "GB",
+      "source_channel_id": "I1053.138444.schedulesdirect.org",
+      "production_channel_id": "u&yesterday.uk",
+      "matched_display_name": "U&Yesterday"
+    },
+    {
+      "feed": "UK_guide.xml.gz",
+      "country": "GB",
+      "source_channel_id": "I1056.35806.schedulesdirect.org",
+      "production_channel_id": "u&eden.uk",
+      "matched_display_name": "U&Eden"
+    },
+    {
+      "feed": "UK_guide.xml.gz",
+      "country": "GB",
+      "source_channel_id": "I1074.104322.schedulesdirect.org",
+      "production_channel_id": "skysportsplus.uk",
+      "matched_display_name": "Sky Sports+"
+    },
+    {
+      "feed": "Latino_guide.xml.gz",
+      "country": "MX",
+      "source_channel_id": "I1002.15178.schedulesdirect.org",
+      "production_channel_id": "canalonce.mx",
+      "matched_display_name": "Canal Once"
+    },
+    {
+      "feed": "Latino_guide.xml.gz",
+      "country": "MX",
+      "source_channel_id": "I1003.16463.schedulesdirect.org",
+      "production_channel_id": "canal5.mx",
+      "matched_display_name": "Canal 5"
+    },
+    {
+      "feed": "Latino_guide.xml.gz",
+      "country": "MX",
+      "source_channel_id": "I1004.32279.schedulesdirect.org",
+      "production_channel_id": "adn40.mx",
+      "matched_display_name": "ADN 40"
+    },
+    {
+      "feed": "Latino_guide.xml.gz",
+      "country": "MX",
+      "source_channel_id": "I104.56036.schedulesdirect.org",
+      "production_channel_id": "babytv.mx",
+      "matched_display_name": "Baby Tv"
+    },
+    {
+      "feed": "Latino_guide.xml.gz",
+      "country": "MX",
+      "source_channel_id": "I106.78831.schedulesdirect.org",
+      "production_channel_id": "babyfirst.mx",
+      "matched_display_name": "BabyFirst"
+    },
+    {
+      "feed": "Latino_guide.xml.gz",
+      "country": "MX",
+      "source_channel_id": "I108.18101.schedulesdirect.org",
+      "production_channel_id": "bandamax.mx",
+      "matched_display_name": "Bandamax"
+    },
+    {
+      "feed": "Latino_guide.xml.gz",
+      "country": "MX",
+      "source_channel_id": "I1040.101735.schedulesdirect.org",
+      "production_channel_id": "cartoonnetwork.mx",
+      "matched_display_name": "Cartoon Network"
+    },
+    {
+      "feed": "Latino_guide.xml.gz",
+      "country": "MX",
+      "source_channel_id": "I112.72801.schedulesdirect.org",
+      "production_channel_id": "bitme.mx",
+      "matched_display_name": "Bitme"
+    },
+    {
+      "feed": "Latino_guide.xml.gz",
+      "country": "MX",
+      "source_channel_id": "I157.145043.schedulesdirect.org",
+      "production_channel_id": "cindietv.mx",
+      "matched_display_name": "Cindie TV"
+    },
+    {
+      "feed": "Latino_guide.xml.gz",
+      "country": "MX",
+      "source_channel_id": "I160.16424.schedulesdirect.org",
+      "production_channel_id": "cinemexicano.mx",
+      "matched_display_name": "Cine Mexicano"
+    },
+    {
+      "feed": "Latino_guide.xml.gz",
+      "country": "MX",
+      "source_channel_id": "I178.97501.schedulesdirect.org",
+      "production_channel_id": "clarocinema.mx",
+      "matched_display_name": "Claro Cinema"
+    },
+    {
+      "feed": "Latino_guide.xml.gz",
+      "country": "MX",
+      "source_channel_id": "I192.27773.schedulesdirect.org",
+      "production_channel_id": "cnnenespañol.mx",
+      "matched_display_name": "CNN en Español"
+    },
+    {
+      "feed": "Latino_guide.xml.gz",
+      "country": "MX",
+      "source_channel_id": "I204.110951.schedulesdirect.org",
+      "production_channel_id": "curiositystream.mx",
+      "matched_display_name": "CuriosityStream"
+    },
+    {
+      "feed": "Latino_guide.xml.gz",
+      "country": "MX",
+      "source_channel_id": "I207.19736.schedulesdirect.org",
+      "production_channel_id": "depelicula.mx",
+      "matched_display_name": "De Pelicula"
+    },
+    {
+      "feed": "Latino_guide.xml.gz",
+      "country": "MX",
+      "source_channel_id": "I208.16288.schedulesdirect.org",
+      "production_channel_id": "depelícula.mx",
+      "matched_display_name": "De Película"
+    },
+    {
+      "feed": "Latino_guide.xml.gz",
+      "country": "MX",
+      "source_channel_id": "I228.66488.schedulesdirect.org",
+      "production_channel_id": "discoveryworld.mx",
+      "matched_display_name": "Discovery World"
+    },
+    {
+      "feed": "Latino_guide.xml.gz",
+      "country": "MX",
+      "source_channel_id": "I234.110962.schedulesdirect.org",
+      "production_channel_id": "disneyxd.mx",
+      "matched_display_name": "Disney XD"
+    },
+    {
+      "feed": "Latino_guide.xml.gz",
+      "country": "MX",
+      "source_channel_id": "I295.79042.schedulesdirect.org",
+      "production_channel_id": "espn3.mx",
+      "matched_display_name": "ESPN 3"
+    },
+    {
+      "feed": "Latino_guide.xml.gz",
+      "country": "MX",
+      "source_channel_id": "I304.16574.schedulesdirect.org",
+      "production_channel_id": "eurochannel.mx",
+      "matched_display_name": "Euro Channel"
+    },
+    {
+      "feed": "Latino_guide.xml.gz",
+      "country": "MX",
+      "source_channel_id": "I311.47403.schedulesdirect.org",
+      "production_channel_id": "exatv.mx",
+      "matched_display_name": "EXA TV"
+    },
+    {
+      "feed": "US_local_guide.xml.gz",
+      "country": "US",
+      "source_channel_id": "I2.1.16689.gracenote.com",
+      "production_channel_id": "cbsnewyork.us",
+      "matched_display_name": "CBS New York"
+    },
+    {
+      "feed": "US_local_guide.xml.gz",
+      "country": "US",
+      "source_channel_id": "I2.1.20454.gracenote.com",
+      "production_channel_id": "cbschicago.us",
+      "matched_display_name": "CBS Chicago"
+    },
+    {
+      "feed": "US_local_guide.xml.gz",
+      "country": "US",
+      "source_channel_id": "I62.2.62338.gracenote.com",
+      "production_channel_id": "nbcsportschicago.us",
+      "matched_display_name": "NBC Sports Chicago"
+    }
+  ],
+  "rejected": [
+    {
+      "feed": "US_guide.xml.gz",
+      "source_channel_id": "I1412.91308.schedulesdirect.org",
+      "reason": "beIN Sports HD (Canada) was tentatively mapped to the US beIN Sports ID; reject cross-market identity."
+    },
+    {
+      "feed": "US_guide.xml.gz",
+      "source_channel_id": "I296.12131.schedulesdirect.org",
+      "reason": "Generic Cartoon Network source versus production East regional alias; hold pending region confirmation."
+    },
+    {
+      "feed": "US_guide.xml.gz",
+      "source_channel_id": "I303.59036.schedulesdirect.org",
+      "reason": "NickTeen East source versus generic Teen Nick target; regional mismatch."
+    },
+    {
+      "feed": "US_guide.xml.gz",
+      "source_channel_id": "I408.68040.schedulesdirect.org",
+      "reason": "UniMas HD Pacific source versus production West feed; regional mismatch."
+    },
+    {
+      "feed": "US_local_guide.xml.gz",
+      "source_channel_id": "I47.1.54437.gracenote.com",
+      "reason": "Telemundo New York was tentatively mapped to WKAQ Puerto Rico; definite market mismatch."
+    },
+    {
+      "feed": "UK_guide.xml.gz",
+      "source_channel_id": "I630.68143.schedulesdirect.org",
+      "reason": "ITV1 Central West regional source versus generic ITV1 production channel."
+    },
+    {
+      "feed": "Latino_guide.xml.gz",
+      "source_channel_id": "I1015.16464.schedulesdirect.org",
+      "reason": "Azteca 7 production ID has many city-specific variants; market equivalence is not established."
+    },
+    {
+      "feed": "Latino_guide.xml.gz",
+      "source_channel_id": "I134.20548.schedulesdirect.org",
+      "reason": "Canal del Congreso production ID has many city/market variants; source market is unspecified."
+    },
+    {
+      "feed": "Latino_guide.xml.gz",
+      "source_channel_id": "I489.109612.schedulesdirect.org",
+      "reason": "Generic Multimedios TV source versus Monterrey HD production alias."
+    },
+    {
+      "feed": "Latino_guide.xml.gz",
+      "source_channel_id": "I726.114312.schedulesdirect.org",
+      "reason": "TV UNAM production ID has many city-specific variants; source market is unspecified."
+    },
+    {
+      "feed": "Latino_guide.xml.gz",
+      "source_channel_id": "I741.29058.schedulesdirect.org",
+      "reason": "Generic UniMas source versus LA/New York production aliases."
+    },
+    {
+      "feed": "Latino_guide.xml.gz",
+      "source_channel_id": "I754.11118.schedulesdirect.org",
+      "reason": "Generic Univision source versus numerous city-specific production variants."
+    }
+  ],
+  "excluded_feeds": {
+    "US_lite.xml.gz": "Excluded: redundant after US full guide; zero unique programme additions in prior isolated test.",
+    "UK_lite.xml.gz": "Excluded: redundant after UK full guide; zero unique programme additions in prior isolated test.",
+    "Latino_lite.xml.gz": "Excluded: redundant after Latino full guide; zero unique programme additions in prior isolated test.",
+    "FreeTV_guide.xml.gz": "Held: combined feed has no reliable country partition.",
+    "Sports_guide.xml.gz": "Separate sidecar only; never merged into country feeds."
+  }
+}
