@@ -755,16 +755,21 @@ def main() -> None:
     )
     raw_country_values = defaultdict(int)
     unclassified_id_suffixes = defaultdict(int)
+    unclassified_channels_with_country_elements = 0
     for channel_id, channel in unclassified_channels.items():
+        has_country_element = False
         for country_node in channel.findall("country"):
             value = (country_node.text or "").strip()
             if value:
                 raw_country_values[value] += 1
-        suffix_match = re.search(r"\\.([^.]+)$", channel_id)
+                has_country_element = True
+        if has_country_element:
+            unclassified_channels_with_country_elements += 1
+        suffix_match = re.search(r"\.([^.]+)$", channel_id)
         if suffix_match:
             unclassified_id_suffixes[suffix_match.group(1)] += 1
     report["country_attribution_audit"] = {
-        "unclassified_channels_with_country_elements": sum(raw_country_values.values()),
+        "unclassified_channels_with_country_elements": unclassified_channels_with_country_elements,
         "raw_country_element_values": dict(sorted(raw_country_values.items(), key=lambda item: (-item[1], item[0]))[:100]),
         "channel_id_suffixes": dict(sorted(unclassified_id_suffixes.items(), key=lambda item: (-item[1], item[0]))[:100]),
         "note": "Raw metadata and suffixes are reported as evidence only; they are not automatically converted into country assignments."
