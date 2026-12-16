@@ -334,8 +334,9 @@ def feed_parse_diagnostic(path: Path, exc: Exception) -> dict:
     try:
         with gzip.open(path, "rb") as stream:
             preview = stream.read(256)
-        diagnostic["decompressed_preview"] = preview.decode("utf-8", errors="replace").replace("\\x00", "?")
+        diagnostic["decompressed_preview"] = preview.decode("utf-8", errors="replace").replace(chr(0), "?")
         diagnostic["decompressed_preview_bytes"] = len(preview)
+        diagnostic["compressed_bytes"] = path.stat().st_size
     except Exception as preview_exc:
         diagnostic["preview_error"] = f"{type(preview_exc).__name__}: {preview_exc}"[:200]
     return diagnostic
