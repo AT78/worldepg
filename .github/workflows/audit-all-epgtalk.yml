@@ -1,0 +1,33 @@
+name: Audit all EPGTalk guides
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "scripts/audit_all_epgtalk.py"
+      - ".github/workflows/audit-all-epgtalk.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-all-epgtalk
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download and audit all EPGTalk feeds
+        run: python scripts/audit_all_epgtalk.py
+      - name: Upload full audit report and channel mapping details
+        uses: actions/upload-artifact@v4
+        with:
+          name: all-epgtalk-feed-audit
+          path: epgtalk-complete-audit/
+          retention-days: 30
