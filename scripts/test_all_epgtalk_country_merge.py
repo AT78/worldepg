@@ -82,8 +82,14 @@ def main():
     if len(hits)==1: tentative[sid]=next(iter(hits))
    reverse=Counter(tentative.values())
    mapping={sid:pid for sid,pid in tentative.items() if reverse[pid]==1}
+   mapping_details=[]
+   for sid,pid in sorted(mapping.items()):
+    source_names=sorted({(n.text or "").strip() for n in schs[sid].findall("display-name") if (n.text or "").strip()})
+    target_names=sorted({(n.text or "").strip() for n in channels[pid].findall("display-name") if (n.text or "").strip()})
+    mapping_details.append({"source_channel_id":sid,"source_display_names":source_names,"production_channel_id":pid,"production_display_names":target_names})
    row={"feed":filename,"channels":len(schs),"programmes":len(src.findall("programme")),
         "one_to_one_name_candidates":len(mapping),"ambiguous_candidates":len(tentative)-len(mapping),
+        "mapping_details":mapping_details,
         "added_by_day":{str(i):0 for i in range(7)},"duplicates_by_day":{str(i):0 for i in range(7)},
         "invalid_or_outside_window":0,"unmapped_programmes":0}
    for p in src.findall("programme"):
