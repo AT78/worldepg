@@ -42,9 +42,17 @@ The builder checks the epg.lat country feeds for **Cyprus (CY)** and **Greece (G
 
 Supplemental programmes are accepted only when the channel ID already exists in the primary merged feed, the primary channel's country attribution matches the configured country, and at least one normalised display name matches. The builder does not import supplemental channel records, guess channel mappings, or extend schedules. Invalid timestamps, name mismatches, wrong-country records and duplicates are skipped and reported.
 
+## Reviewed EPGTalk supplements
+
+The production candidate adds only the reviewed exact-ID mappings from EPGTalk's US full, US local, UK full and Latino full feeds. Every mapping is rechecked during each build against the source ID, existing production ID, country and exact normalised display name. No fuzzy or name-only mapping is permitted. The reviewed allowlist contains 72 approved pairs; 12 ambiguous regional/market candidates remain explicitly rejected. Lite feeds are excluded as redundant, and the combined FreeTV feed is held because it cannot be safely partitioned by country.
+
+The Sports guide remains a separate XMLTV sidecar and is not merged into country or worldwide production feeds. Its synthetic M3U fixture tests the exact `tvg-id` join mechanism only; a real playlist compatibility test is still required before sports integration.
+
+EPGTalk source terms and third-party feed terms apply. Written permission must be obtained before any paid, ad-supported or otherwise commercial redistribution where required by those terms.
+
 The builder also removes synthetic `TimeShift NN` placeholder programmes from channel `newvision.uk`. These were traced to primary feeds epg6, epg20, epg49 and epg51. The validator rejects any such placeholder if one reappears in a generated output.
 
-The `status.json` report includes `supplemental_sources`, `supplemental_programmes_added`, `timeshift_placeholder_programmes_skipped` and `country_coverage`. For each country, `programme_starts_by_day` reports valid programme starts for days 0–6, while `channels_with_programmes_by_day` reports how many channels have listings on each day. `channels_with_programmes_on_all_target_days` counts channels with listings on every target day. This makes short coverage visible rather than implying that every country or channel has seven days of data.
+The `status.json` report includes `supplemental_sources`, `supplemental_programmes_added`, `epgtalk_sources`, `source_health`, `timeshift_placeholder_programmes_skipped` and `country_coverage`. For each country, `programme_starts_by_day` reports valid programme starts for days 0–6, while `channels_with_programmes_by_day` reports how many channels have listings on each day. `per_channel_seven_day_coverage` records each channel's covered day offsets and 7/7, 4–6/7, 1–3/7 or 0/7 category; `channel_coverage_summary` totals those categories. Source-health totals report successful and failed primary, supplemental and EPGTalk feeds. This makes short coverage visible rather than implying that every country or channel has seven days of data.
 
 ## Updates
 

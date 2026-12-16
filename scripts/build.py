@@ -87,6 +87,18 @@ def discover_feeds() -> list[dict]:
     return sorted(feeds, key=lambda item: item["id"])
 
 
+def upstream_revision() -> dict:
+    """Record the exact upstream commit used for a reproducible candidate build."""
+    api_repository = REPOSITORY.replace("https://github.com/", "https://api.github.com/repos/", 1).rstrip("/")
+    try:
+        payload = json.loads(request(f"{api_repository}/commits/main").decode("utf-8"))
+        commit = payload.get("sha")
+        committed_at = payload.get("commit", {}).get("committer", {}).get("date")
+        return {"commit": commit, "committed_at": committed_at}
+    except Exception as exc:
+        return {"commit": None, "error": f"{type(exc).__name__}: {exc}"[:300]}
+
+
 def download_feed(feed: dict) -> tuple[dict, Path | None, str | None]:
     path = WORK / feed["name"]
     try:
@@ -181,9 +193,217 @@ def xml_bytes(channels: dict, programmes: list[ET.Element]) -> bytes:
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
+
+
+def integrate_epgtalk(channel_nodes: dict, programme_nodes: dict, now: datetime, cutoff: datetime, coverage_state: dict) -> list[dict]:
+    """Merge only the reviewed EPGTalk channel-ID allowlist; never infer mappings."""
+    allowlist_path = ROOT / "config" / "epgtalk_mapping_allowlist.json"
+    cfg = json.loads(allowlist_path.read_text(encoding="utf-8"))
+    if cfg.get("target_days") != DAYS or DAYS != 7:
+        raise ValueError("EPGTalk allowlist target window must remain seven days")
+    base = "https://raw.githubusercontent.com/acidjesuz/EPGTalk/master"
+    feed_countries = {
+        "US_guide.xml.gz": "US",
+        "US_local_guide.xml.gz": "US",
+        "UK_guide.xml.gz": "GB",
+        "Latino_guide.xml.gz": "MX",
+    }
+    approved = cfg.get("approved", [])
+    statuses = []
+    for feed_name, country in feed_countries.items():
+        entries = [item for item in approved if item.get("feed") == feed_name]
+        coverage_7_of_7_before = coverage_state["worldwide_7_of_7"]
+        coverage_channels_improved = set()
+        coverage_channels_reaching_7 = set()
+        coverage_channel_days_added = 0
+        row = {
+            "provider": "EPGTalk",
+            "feed": feed_name,
+            "country": country,
+            "approved_mappings": len(entries),
+            "download": "pending",
+            "programmes_seen": 0,
+            "programmes_added": 0,
+            "duplicates": 0,
+            "unmapped_programmes": 0,
+            "invalid_programmes": 0,
+            "outside_target_window": 0,
+        }
+        try:
+            if not entries:
+                raise ValueError("No reviewed allowlist entries for feed")
+            raw = request(f"{base}/{feed_name}", timeout=240)
+            if raw[:2] == b"\x1f\x8b":
+                raw = gzip.decompress(raw)
+            source_root = ET.fromstring(raw)
+            if source_root.tag != "tv":
+                raise ValueError("Source XMLTV root is not tv")
+            source_channels = {}
+            for node in source_root.findall("channel"):
+                cid = node.get("id")
+                if not cid or cid in source_channels:
+                    raise ValueError("Source feed has missing or duplicate channel IDs")
+                source_channels[cid] = node
+            target_ids = set()
+            mapping = {}
+            for item in entries:
+                source_id = item["source_channel_id"]
+                target_id = item["production_channel_id"]
+                source_channel = source_channels.get(source_id)
+                target_channel = channel_nodes.get(target_id)
+                if source_channel is None:
+                    raise ValueError(f"Allowlisted source channel missing: {source_id}")
+                if target_channel is None:
+                    raise ValueError(f"Production channel missing: {target_id}")
+                if channel_country(target_channel) != country.lower():
+                    raise ValueError(f"Production channel country mismatch: {target_id}")
+                wanted = normalized_display_name(item.get("matched_display_name"))
+                source_names = {normalized_display_name(n.text) for n in source_channel.findall("display-name")}
+                target_names = {normalized_display_name(n.text) for n in target_channel.findall("display-name")}
+                if not wanted or wanted not in source_names or wanted not in target_names:
+                    raise ValueError(f"Strict display-name identity check failed: {source_id} -> {target_id}")
+                if source_id in mapping or target_id in target_ids:
+                    raise ValueError("Allowlist is not one-to-one within feed")
+                mapping[source_id] = target_id
+                target_ids.add(target_id)
+
+            for source_programme in source_root.findall("programme"):
+                row["programmes_seen"] += 1
+                source_id = source_programme.get("channel", "")
+                target_id = mapping.get(source_id)
+                if target_id is None:
+                    row["unmapped_programmes"] += 1
+                    continue
+                start = parse_xmltv_timestamp(source_programme.get("start"))
+                stop = parse_xmltv_timestamp(source_programme.get("stop"))
+                if not start or not stop or stop <= start:
+                    row["invalid_programmes"] += 1
+                    continue
+                if stop <= now or start >= cutoff:
+                    row["outside_target_window"] += 1
+                    continue
+                candidate = copy.deepcopy(source_programme)
+                candidate.set("channel", target_id)
+                key = programme_key(candidate)
+                if key in programme_nodes:
+                    row["duplicates"] += 1
+                    continue
+                programme_nodes[key] = candidate
+                row["programmes_added"] += 1
+                added_day, reached_7 = record_coverage_addition(target_id, candidate, now, coverage_state)
+                if added_day:
+                    coverage_channel_days_added += 1
+                    coverage_channels_improved.add(target_id)
+                if reached_7:
+                    coverage_channels_reaching_7.add(target_id)
+            row["download"] = "ok"
+            row["quality"] = "supplemented" if row["programmes_added"] else "no_new_programmes"
+        except Exception as exc:
+            row["download"] = "failed"
+            row["quality"] = "source_error"
+            # Do not include request URLs or response bodies in status output.
+            row["error"] = f"{type(exc).__name__}: {str(exc)[:300]}"
+            print(f"EPGTalk {feed_name} failed: {row['error']}")
+        finally:
+            row["coverage_7_of_7_before"] = coverage_7_of_7_before
+            row["coverage_7_of_7_after"] = coverage_state["worldwide_7_of_7"]
+            row["coverage_channels_improved"] = len(coverage_channels_improved)
+            row["coverage_channel_days_added"] = coverage_channel_days_added
+            row["coverage_channels_reaching_7_of_7"] = len(coverage_channels_reaching_7)
+            statuses.append(row)
+    return statuses
+
+
+def record_coverage_addition(channel_id: str, programme: ET.Element, now: datetime, coverage_state: dict) -> tuple[bool, bool]:
+    """Update marginal channel-day coverage; return (new day, newly reached 7/7)."""
+    start = parse_xmltv_timestamp(programme.get("start"))
+    if not start:
+        return False, False
+    day = (start.date() - now.date()).days
+    if not 0 <= day < DAYS:
+        return False, False
+    offsets = coverage_state["days_by_channel"].setdefault(channel_id, set())
+    if day in offsets:
+        return False, False
+    before = len(offsets)
+    offsets.add(day)
+    reached_7 = before == DAYS - 1 and len(offsets) == DAYS
+    if reached_7:
+        coverage_state["worldwide_7_of_7"] += 1
+    return True, reached_7
+
+
+def coverage_metrics(channels: dict, programmes: list[ET.Element], now: datetime) -> dict:
+    """Return measured programme-start coverage for every channel in a partition."""
+    daily_programmes = {str(day): 0 for day in range(DAYS)}
+    daily_channels = {str(day): set() for day in range(DAYS)}
+    for programme in programmes:
+        start = parse_xmltv_timestamp(programme.get("start"))
+        if start:
+            day = (start.date() - now.date()).days
+            if 0 <= day < DAYS:
+                daily_programmes[str(day)] += 1
+                daily_channels[str(day)].add(programme.get("channel", ""))
+    per_channel = {}
+    for channel_id in sorted(channels):
+        offsets = sorted(int(day) for day, ids in daily_channels.items() if channel_id in ids)
+        count = len(offsets)
+        per_channel[channel_id] = {
+            "day_offsets": offsets,
+            "days_covered": count,
+            "coverage": "7/7" if count == 7 else ("4-6/7" if count >= 4 else ("1-3/7" if count else "0/7")),
+        }
+    day_sets = [daily_channels[str(day)] for day in range(DAYS)]
+    all_days_channels = set.intersection(*day_sets) if day_sets else set()
+    return {
+        "target_days": DAYS,
+        "programme_starts_by_day": daily_programmes,
+        "channels_with_programmes_by_day": {day: len(ids) for day, ids in daily_channels.items()},
+        "channels_with_programmes_on_all_target_days": len(all_days_channels),
+        "channel_count": len(channels),
+        "country_channels": len(channels),
+        "per_channel_seven_day_coverage": per_channel,
+        "channel_coverage_summary": {
+            "7/7": sum(1 for item in per_channel.values() if item["coverage"] == "7/7"),
+            "4-6/7": sum(1 for item in per_channel.values() if item["coverage"] == "4-6/7"),
+            "1-3/7": sum(1 for item in per_channel.values() if item["coverage"] == "1-3/7"),
+            "0/7": sum(1 for item in per_channel.values() if item["coverage"] == "0/7"),
+        },
+    }
+
+
+def feed_parse_diagnostic(path: Path, exc: Exception) -> dict:
+    """Capture a short decompressed preview to distinguish HTML/truncation/XML defects."""
+    diagnostic = {"parse_error": f"{type(exc).__name__}: {exc}"[:300]}
+    if isinstance(exc, ET.ParseError):
+        diagnostic["parse_position"] = list(exc.position) if getattr(exc, "position", None) else None
+    try:
+        with gzip.open(path, "rb") as stream:
+            raw_sample = stream.read(2 * 1024 * 1024)
+        preview = raw_sample[:256]
+        diagnostic["decompressed_preview"] = preview.decode("utf-8", errors="replace").replace(chr(0), "?")
+        diagnostic["decompressed_preview_bytes"] = len(raw_sample)
+        diagnostic["compressed_bytes"] = path.stat().st_size
+        position = getattr(exc, "position", None)
+        if position:
+            line_number, column = position
+            lines = raw_sample.splitlines()
+            if 0 < line_number <= len(lines):
+                line = lines[line_number - 1]
+                left = max(0, column - 80)
+                right = min(len(line), column + 80)
+                diagnostic["error_line_excerpt"] = line[left:right].decode("utf-8", errors="replace").replace(chr(0), "?")
+                diagnostic["error_line_number"] = line_number
+                diagnostic["error_column"] = column
+    except Exception as preview_exc:
+        diagnostic["preview_error"] = f"{type(preview_exc).__name__}: {preview_exc}"[:200]
+    return diagnostic
+
+
 def main() -> None:
     WORK.mkdir(exist_ok=True)
     started = datetime.now(timezone.utc)
+    revision = upstream_revision()
     feeds = discover_feeds()
     if not feeds:
         raise RuntimeError("No epg<number>.xml.gz feeds were found in the upstream repository")
@@ -200,6 +420,7 @@ def main() -> None:
     feed_status = []
     now = datetime.now(timezone.utc)
     cutoff = now + timedelta(days=DAYS)
+    coverage_state = {"days_by_channel": defaultdict(set), "worldwide_7_of_7": 0}
 
     for feed, path, error in results:
         if error:
@@ -208,6 +429,17 @@ def main() -> None:
         feed_channels = 0
         feed_programmes = 0
         timeshift_placeholders_skipped = 0
+        # Stage each feed independently: a malformed feed must never leak partial
+        # channels or programmes into the production candidate.
+        staged_channels = {}
+        staged_programmes = {}
+        programme_records_seen = 0
+        programme_records_with_valid_times = 0
+        invalid_programme_times = 0
+        programmes_expired_before_window = 0
+        programmes_after_target_window = 0
+        earliest_valid_start = None
+        latest_valid_start = None
         try:
             with gzip.open(path, "rb") as stream:
                 root = None
@@ -219,13 +451,14 @@ def main() -> None:
                     if element.tag == "channel":
                         channel_id = element.get("id")
                         if channel_id:
-                            if channel_id not in channel_nodes:
-                                channel_nodes[channel_id] = copy.deepcopy(element)
+                            if channel_id not in staged_channels and channel_id not in channel_nodes:
+                                staged_channels[channel_id] = copy.deepcopy(element)
                             feed_channels += 1
                         element.clear()
                         if root is not None:
                             root.clear()
                     elif element.tag == "programme":
+                        programme_records_seen += 1
                         channel_id = element.get("channel", "")
                         title = (element.findtext("title") or "").strip()
                         if channel_id.casefold() == "newvision.uk" and re.fullmatch(r"TimeShift\s+\d+", title, re.IGNORECASE):
@@ -234,25 +467,73 @@ def main() -> None:
                             if root is not None:
                                 root.clear()
                             continue
-                        start = parse_xmltv_timestamp(element.get("start"))
-                        stop = parse_xmltv_timestamp(element.get("stop"))
-                        if start and stop and stop > now and start < cutoff:
-                            key = programme_key(element)
-                            if key not in programme_nodes:
-                                programme_nodes[key] = copy.deepcopy(element)
-                            feed_programmes += 1
+                        start_time = parse_xmltv_timestamp(element.get("start"))
+                        stop_time = parse_xmltv_timestamp(element.get("stop"))
+                        if not start_time or not stop_time or stop_time <= start_time:
+                            invalid_programme_times += 1
+                        else:
+                            programme_records_with_valid_times += 1
+                            if earliest_valid_start is None or start_time < earliest_valid_start:
+                                earliest_valid_start = start_time
+                            if latest_valid_start is None or start_time > latest_valid_start:
+                                latest_valid_start = start_time
+                            if stop_time <= now:
+                                programmes_expired_before_window += 1
+                            elif start_time >= cutoff:
+                                programmes_after_target_window += 1
+                            else:
+                                key = programme_key(element)
+                                if key not in programme_nodes and key not in staged_programmes:
+                                    staged_programmes[key] = copy.deepcopy(element)
+                                feed_programmes += 1
                         element.clear()
                         if root is not None:
                             root.clear()
+            channel_nodes.update(staged_channels)
+            coverage_7_of_7_before = coverage_state["worldwide_7_of_7"]
+            coverage_channels_improved = set()
+            coverage_channels_reaching_7 = set()
+            coverage_channel_days_added = 0
+            for staged_programme in staged_programmes.values():
+                channel_id = staged_programme.get("channel", "")
+                if channel_id in channel_nodes:
+                    added_day, reached_7 = record_coverage_addition(channel_id, staged_programme, now, coverage_state)
+                    if added_day:
+                        coverage_channel_days_added += 1
+                        coverage_channels_improved.add(channel_id)
+                    if reached_7:
+                        coverage_channels_reaching_7.add(channel_id)
+            programme_nodes.update(staged_programmes)
+            channels_added = len(staged_channels)
+            programmes_added = len(staged_programmes)
             feed_status.append({
                 "feed": feed["name"], "epgenius_id": feed["id"], "download": "ok",
-                "channels_seen": feed_channels, "programmes_in_window_seen": feed_programmes,
+                "channels_seen": feed_channels, "channels_added": channels_added,
+                "duplicate_channels": max(0, feed_channels - channels_added),
+                "programme_records_seen": programme_records_seen,
+                "programme_records_with_valid_times": programme_records_with_valid_times,
+                "invalid_programme_times": invalid_programme_times,
+                "programmes_expired_before_window": programmes_expired_before_window,
+                "programmes_after_target_window": programmes_after_target_window,
+                "earliest_valid_programme_start": earliest_valid_start.isoformat() if earliest_valid_start else None,
+                "latest_valid_programme_start": latest_valid_start.isoformat() if latest_valid_start else None,
+                "programmes_in_window_seen": feed_programmes,
+                "programmes_added": programmes_added,
+                "duplicate_programmes": max(0, feed_programmes - programmes_added),
+                "coverage_7_of_7_before": coverage_7_of_7_before,
+                "coverage_7_of_7_after": coverage_state["worldwide_7_of_7"],
+                "coverage_channels_improved": len(coverage_channels_improved),
+                "coverage_channel_days_added": coverage_channel_days_added,
+                "coverage_channels_reaching_7_of_7": len(coverage_channels_reaching_7),
                 "timeshift_placeholders_skipped": timeshift_placeholders_skipped,
                 "quality": "usable" if feed_programmes > 0 else ("no_channels" if feed_channels == 0 else "no_programmes_in_window"),
                 "download_bytes": path.stat().st_size,
             })
         except Exception as exc:
-            feed_status.append({"feed": feed["name"], "epgenius_id": feed["id"], "download": "invalid", "error": f"{type(exc).__name__}: {exc}"[:500]})
+            row = {"feed": feed["name"], "epgenius_id": feed["id"], "download": "invalid",
+                   "error": f"{type(exc).__name__}: {exc}"[:500]}
+            row.update(feed_parse_diagnostic(path, exc))
+            feed_status.append(row)
 
     # Add only audited short-range supplements. Never import their channel records:
     # accept programmes only when the exact ID exists in the primary merge and its
@@ -261,6 +542,10 @@ def main() -> None:
     for source in CONFIG.get("supplemental_sources", []):
         country = str(source.get("country", "")).upper()
         provider = str(source.get("provider", "supplemental"))
+        coverage_7_of_7_before = coverage_state["worldwide_7_of_7"]
+        coverage_channels_improved = set()
+        coverage_channels_reaching_7 = set()
+        coverage_channel_days_added = 0
         row = {
             "provider": provider,
             "country": country,
@@ -331,6 +616,12 @@ def main() -> None:
                             else:
                                 programme_nodes[key] = copy.deepcopy(element)
                                 programmes_added += 1
+                                added_day, reached_7 = record_coverage_addition(channel_id, element, now, coverage_state)
+                                if added_day:
+                                    coverage_channel_days_added += 1
+                                    coverage_channels_improved.add(channel_id)
+                                if reached_7:
+                                    coverage_channels_reaching_7.add(channel_id)
                         element.clear()
                         if root is not None:
                             root.clear()
@@ -348,6 +639,11 @@ def main() -> None:
                 "programmes_skipped_wrong_country": wrong_country_programmes,
                 "programmes_skipped_channel_name_mismatch": name_mismatch_programmes,
                 "programmes_outside_target_window": outside_window_programmes,
+                "coverage_7_of_7_before": coverage_7_of_7_before,
+                "coverage_7_of_7_after": coverage_state["worldwide_7_of_7"],
+                "coverage_channels_improved": len(coverage_channels_improved),
+                "coverage_channel_days_added": coverage_channel_days_added,
+                "coverage_channels_reaching_7_of_7": len(coverage_channels_reaching_7),
                 "quality": "supplemented" if programmes_added else "no_new_programmes",
             })
         except Exception as exc:
@@ -356,6 +652,8 @@ def main() -> None:
         finally:
             path.unlink(missing_ok=True)
         supplemental_status.append(row)
+
+    epgtalk_status = integrate_epgtalk(channel_nodes, programme_nodes, now, cutoff, coverage_state)
 
     if not channel_nodes or not programme_nodes:
         raise RuntimeError("No usable channel/programme data was collected; existing published feeds were preserved")
@@ -404,6 +702,7 @@ def main() -> None:
         "build_completed_utc": datetime.now(timezone.utc).isoformat(),
         "target_days": DAYS,
         "upstream_repository": REPOSITORY,
+        "upstream_revision": revision,
         "upstream_feed_count": len(feeds),
         "feeds_downloaded_and_parsed": succeeded,
         "feeds_failed_or_invalid": len(feeds) - succeeded,
@@ -411,6 +710,14 @@ def main() -> None:
         "feeds_without_programmes": feeds_without_programmes,
         "feeds": feed_status,
         "supplemental_sources": supplemental_status,
+        "epgtalk_sources": epgtalk_status,
+        "epgtalk_programmes_added": sum(row.get("programmes_added", 0) for row in epgtalk_status),
+        "source_health": {
+            "generated_utc": datetime.now(timezone.utc).isoformat(),
+            "primary": {"total": len(feed_status), "ok": sum(row.get("download") == "ok" for row in feed_status), "failed_or_invalid": sum(row.get("download") != "ok" for row in feed_status)},
+            "supplemental": {"total": len(supplemental_status), "ok": sum(row.get("download") == "ok" for row in supplemental_status), "failed": sum(row.get("download") != "ok" for row in supplemental_status)},
+            "epgtalk": {"total": len(epgtalk_status), "ok": sum(row.get("download") == "ok" for row in epgtalk_status), "failed": sum(row.get("download") != "ok" for row in epgtalk_status)},
+        },
         "supplemental_programmes_added": sum(row.get("programmes_added", 0) for row in supplemental_status),
         "timeshift_placeholder_programmes_skipped": sum(row.get("timeshift_placeholders_skipped", 0) for row in feed_status),
         "channels": len(channel_nodes),
@@ -422,27 +729,59 @@ def main() -> None:
         "country_method": "XMLTV country element, then ISO-3166-1 alpha-2 channel-ID suffix; .uk normalised to GB",
         "country_coverage": {},
         "coverage_note": "Seven-day target window. Actual schedule depth is measured per country and may be shorter. Supplemental feeds are short-range only and never extend or invent schedules. epgN is an EPGenius list identifier, not a country code.",
+        "source_coverage_metric_method": "Marginal channel-day gains are attributed in feed integration order. A feed receives credit only when it adds a new programme record that introduces a previously uncovered channel-day; seven-day completions are counted when a channel first reaches all seven days.",
     }
-    # Report actual programme-start depth by country and target day.
+    # Report actual programme-start depth for every channel, including channels
+    # whose country cannot be reliably inferred from XMLTV metadata or channel ID.
     for country, programmes in sorted(country_programmes.items()):
-        daily_programmes = {str(day): 0 for day in range(DAYS)}
-        daily_channels = {str(day): set() for day in range(DAYS)}
-        for programme in programmes:
-            start = parse_xmltv_timestamp(programme.get("start"))
-            if start:
-                day = (start.date() - now.date()).days
-                if 0 <= day < DAYS:
-                    daily_programmes[str(day)] += 1
-                    daily_channels[str(day)].add(programme.get("channel", ""))
-        day_sets = [daily_channels[str(day)] for day in range(DAYS)]
-        all_days_channels = set.intersection(*day_sets) if day_sets else set()
-        report["country_coverage"][country.upper()] = {
-            "target_days": DAYS,
-            "programme_starts_by_day": daily_programmes,
-            "channels_with_programmes_by_day": {day: len(ids) for day, ids in daily_channels.items()},
-            "channels_with_programmes_on_all_target_days": len(all_days_channels),
-            "country_channels": len(country_channels[country]),
-        }
+        report["country_coverage"][country.upper()] = coverage_metrics(
+            country_channels[country], programmes, now
+        )
+
+    unclassified_channels = {
+        channel_id: channel for channel_id, channel in channel_nodes.items()
+        if channel_id not in channel_to_country
+    }
+    unclassified_programmes = [
+        programme for programme in programme_nodes.values()
+        if programme.get("channel", "") in unclassified_channels
+    ]
+    report["unclassified_coverage"] = coverage_metrics(
+        unclassified_channels, unclassified_programmes, now
+    )
+    report["unclassified_coverage"]["note"] = (
+        "Country attribution was unavailable or ambiguous. These channels remain "
+        "in the worldwide guide and are reported separately; no country was guessed."
+    )
+    raw_country_values = defaultdict(int)
+    unclassified_id_suffixes = defaultdict(int)
+    unclassified_channels_with_country_elements = 0
+    for channel_id, channel in unclassified_channels.items():
+        has_country_element = False
+        for country_node in channel.findall("country"):
+            value = (country_node.text or "").strip()
+            if value:
+                raw_country_values[value] += 1
+                has_country_element = True
+        if has_country_element:
+            unclassified_channels_with_country_elements += 1
+        suffix_match = re.search(r"\.([^.]+)$", channel_id)
+        if suffix_match:
+            unclassified_id_suffixes[suffix_match.group(1)] += 1
+    report["country_attribution_audit"] = {
+        "unclassified_channels_with_country_elements": unclassified_channels_with_country_elements,
+        "raw_country_element_values": dict(sorted(raw_country_values.items(), key=lambda item: (-item[1], item[0]))[:100]),
+        "channel_id_suffixes": dict(sorted(unclassified_id_suffixes.items(), key=lambda item: (-item[1], item[0]))[:100]),
+        "note": "Raw metadata and suffixes are reported as evidence only; they are not automatically converted into country assignments."
+    }
+    report["country_attributed_channels"] = sum(len(channels) for channels in country_channels.values())
+    report["unclassified_channels"] = len(unclassified_channels)
+    report["channel_accounting"] = {
+        "worldwide_channels": len(channel_nodes),
+        "country_attributed_channels": report["country_attributed_channels"],
+        "unclassified_channels": report["unclassified_channels"],
+        "accounted_for": report["country_attributed_channels"] + report["unclassified_channels"],
+    }
     (ROOT / "status.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     shutil.rmtree(WORK, ignore_errors=True)
     print(json.dumps(report, indent=2))

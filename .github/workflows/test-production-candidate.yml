@@ -1,0 +1,37 @@
+name: Test production EPG candidate (no publish)
+on:
+  pull_request:
+    paths:
+      - 'scripts/build.py'
+      - 'scripts/validate.py'
+      - 'config/epgtalk_mapping_allowlist.json'
+      - '.github/workflows/test-production-candidate.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: worldepg-production-candidate
+  cancel-in-progress: false
+jobs:
+  build-and-validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compile builder and validator
+        run: python -m py_compile scripts/build.py scripts/validate.py
+      - name: Build candidate feeds (no release publishing)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python scripts/build.py
+      - name: Validate candidate feeds and coverage reports
+        run: python scripts/validate.py
+      - name: Upload candidate status report only
+        uses: actions/upload-artifact@v4
+        with:
+          name: worldepg-production-candidate-status
+          path: status.json
+          retention-days: 14
